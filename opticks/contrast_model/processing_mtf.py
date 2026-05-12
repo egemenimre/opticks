@@ -153,7 +153,7 @@ def _sinc_mtf(nu: NDArray[np.float64]) -> NDArray[np.float64]:
 # ---------- dispatcher ----------
 
 
-def resampling_mtf_1d(
+def resampling_mtf(
     input_line_freq: Quantity,
     kernel: ResamplingKernel,
     input_pitch: Quantity,

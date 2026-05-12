@@ -13,7 +13,7 @@ from opticks import u, u_cy_count
 from opticks.contrast_model.mtf import MTF_Model_1D
 from opticks.contrast_model.processing_mtf import (
     ResamplingKernel,
-    resampling_mtf_1d,
+    resampling_mtf,
     validate_resampling_params,
 )
 
@@ -32,7 +32,7 @@ class TestResamplingMTF:
     @pytest.mark.parametrize("kernel,extra", RESAMPLING_KERNEL_PARAMS)
     def test_resampling_at_zero_freq(self, kernel, extra):
         """Every kernel preserves DC: MTF(f=0) == 1."""
-        val = resampling_mtf_1d(
+        val = resampling_mtf(
             0.0 * u_cy_count / u.m, kernel, 1.0 * u.m, 1.0 * u.m, **extra
         )
         assert val == pytest.approx(1.0, abs=1e-9)
@@ -41,7 +41,7 @@ class TestResamplingMTF:
 
     def test_resampling_nearest_neighbor_known_value(self):
         """|sinc(nu)| at nu = 0.3."""
-        val = resampling_mtf_1d(
+        val = resampling_mtf(
             0.3 * u_cy_count / u.m,
             ResamplingKernel.NEAREST_NEIGHBOR,
             1.0 * u.m,
@@ -51,7 +51,7 @@ class TestResamplingMTF:
 
     def test_resampling_bilinear_known_value(self):
         """sinc^2(nu) at nu = 0.3."""
-        val = resampling_mtf_1d(
+        val = resampling_mtf(
             0.3 * u_cy_count / u.m, ResamplingKernel.BILINEAR, 1.0 * u.m, 1.0 * u.m
         )
         assert val == pytest.approx(np.sinc(0.3) ** 2, rel=1e-12)
@@ -59,16 +59,16 @@ class TestResamplingMTF:
     def test_resampling_sinc_passband_and_stopband(self):
         """Brick-wall sinc kernel: MTF=1 below Nyquist, 0 above."""
         freqs = np.array([0.0, 0.25, 0.49, 0.51, 1.0]) * u_cy_count / u.m
-        val = resampling_mtf_1d(freqs, ResamplingKernel.SINC, 1.0 * u.m, 1.0 * u.m)
+        val = resampling_mtf(freqs, ResamplingKernel.SINC, 1.0 * u.m, 1.0 * u.m)
         assert_allclose(val, [1.0, 1.0, 1.0, 0.0, 0.0])
 
     def test_resampling_bilinear_equals_nn_squared(self):
         """Identity: sinc^2 == |sinc| * |sinc| over the passband."""
         freqs = np.linspace(0.05, 0.95, 11) * u_cy_count / u.m
-        nn = resampling_mtf_1d(
+        nn = resampling_mtf(
             freqs, ResamplingKernel.NEAREST_NEIGHBOR, 1.0 * u.m, 1.0 * u.m
         )
-        bl = resampling_mtf_1d(freqs, ResamplingKernel.BILINEAR, 1.0 * u.m, 1.0 * u.m)
+        bl = resampling_mtf(freqs, ResamplingKernel.BILINEAR, 1.0 * u.m, 1.0 * u.m)
         assert_allclose(nn**2, bl, rtol=1e-12)
 
     # --- p_eff = max(input_pitch, output_pitch) rule ---
@@ -77,20 +77,20 @@ class TestResamplingMTF:
         """When p_in < p_out (downsample), kernel scales to p_out."""
         # p_in=0.5 m, p_out=1 m -> p_eff=1 m -> nu = f * 1 m
         f = 0.3 * u_cy_count / u.m
-        val = resampling_mtf_1d(f, ResamplingKernel.BILINEAR, 0.5 * u.m, 1.0 * u.m)
+        val = resampling_mtf(f, ResamplingKernel.BILINEAR, 0.5 * u.m, 1.0 * u.m)
         assert val == pytest.approx(np.sinc(0.3) ** 2, rel=1e-12)
 
     def test_resampling_p_eff_uses_input_when_upsample(self):
         """When p_in > p_out (upsample), kernel scales to p_in."""
         # p_in=2 m, p_out=1 m -> p_eff=2 m -> nu = f * 2 m
         f = 0.3 * u_cy_count / u.m
-        val = resampling_mtf_1d(f, ResamplingKernel.BILINEAR, 2.0 * u.m, 1.0 * u.m)
+        val = resampling_mtf(f, ResamplingKernel.BILINEAR, 2.0 * u.m, 1.0 * u.m)
         assert val == pytest.approx(np.sinc(0.6) ** 2, rel=1e-12)
 
     def test_resampling_p_eff_equal_pitches(self):
         """When p_in == p_out, kernel scales to that common pitch."""
         f = 0.3 * u_cy_count / u.m
-        val = resampling_mtf_1d(f, ResamplingKernel.BILINEAR, 1.0 * u.m, 1.0 * u.m)
+        val = resampling_mtf(f, ResamplingKernel.BILINEAR, 1.0 * u.m, 1.0 * u.m)
         assert val == pytest.approx(np.sinc(0.3) ** 2, rel=1e-12)
 
     # --- Sanity / range over a sweep ---
@@ -99,14 +99,14 @@ class TestResamplingMTF:
     def test_resampling_non_negative_and_finite(self, kernel, extra):
         """All kernels produce finite, non-negative MTF over the passband and beyond."""
         freqs = np.linspace(0.0, 2.0, 201) * u_cy_count / u.m
-        val = resampling_mtf_1d(freqs, kernel, 1.0 * u.m, 1.0 * u.m, **extra)
+        val = resampling_mtf(freqs, kernel, 1.0 * u.m, 1.0 * u.m, **extra)
         assert np.all(np.isfinite(val))
         assert np.all(val >= 0)
 
     def test_resampling_lanczos_passband_boost(self):
         """Lanczos exhibits mild MTF boost (>1) in mid passband - this is real."""
         freqs = np.linspace(0.05, 0.45, 41) * u_cy_count / u.m
-        val = resampling_mtf_1d(
+        val = resampling_mtf(
             freqs, ResamplingKernel.LANCZOS, 1.0 * u.m, 1.0 * u.m, lanczos_n=3
         )
         # Some values strictly exceed 1 in the Lanczos passband (edge boost).
@@ -117,10 +117,10 @@ class TestResamplingMTF:
 
         nu = f * p_eff is dimensionless; 0.3 cy/m * 1 m = 0.3 cy/mm * 1 mm = 0.3.
         """
-        val_m = resampling_mtf_1d(
+        val_m = resampling_mtf(
             0.3 * u_cy_count / u.m, ResamplingKernel.BILINEAR, 1.0 * u.m, 1.0 * u.m
         )
-        val_mm = resampling_mtf_1d(
+        val_mm = resampling_mtf(
             0.3 * u_cy_count / u.mm, ResamplingKernel.BILINEAR, 1.0 * u.mm, 1.0 * u.mm
         )
         assert val_m == pytest.approx(val_mm, rel=1e-12)
@@ -215,7 +215,7 @@ class TestResamplingMTFFactory:
         p_in, p_out = 1.5 * u.m, 1.0 * u.m
         freqs = np.array([0.1, 0.25, 0.4]) * u_cy_count / u.m
         model = MTF_Model_1D.resampling(ResamplingKernel.BICUBIC, p_in, p_out)
-        expected = resampling_mtf_1d(freqs, ResamplingKernel.BICUBIC, p_in, p_out)
+        expected = resampling_mtf(freqs, ResamplingKernel.BICUBIC, p_in, p_out)
         assert_allclose(model.mtf_value(freqs), expected, rtol=1e-12)
 
     def test_factory_rejects_bad_params(self):
