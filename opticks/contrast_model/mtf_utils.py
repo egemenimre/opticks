@@ -24,7 +24,56 @@ silent NaN propagation is not possible.
 from collections.abc import Iterable, Mapping
 
 import numpy as np
+from astropy.units import Quantity
 from numpy.typing import NDArray
+
+from opticks import u
+
+
+def img_freq_to_angular(
+    spatial_freq: Quantity,
+    focal_length: Quantity,
+) -> Quantity:
+    """Convert image-plane spatial frequency to angular frequency.
+
+    ``ν_angular [cycles/rad] = f [cycles/mm] · F``
+
+    Parameters
+    ----------
+    spatial_freq : Quantity
+        Image-plane spatial frequency (cycles/mm or equivalent).
+    focal_length : Quantity
+        System focal length (length).
+
+    Returns
+    -------
+    Quantity
+        Angular frequency in cycles/rad.
+    """
+    return (spatial_freq * focal_length).decompose() / u.rad  # type: ignore[operator]
+
+
+def angular_freq_to_img(
+    angular_freq: Quantity,
+    focal_length: Quantity,
+) -> Quantity:
+    """Convert angular frequency to image-plane spatial frequency.
+
+    ``f [cycles/mm] = ν_angular [cycles/rad] / F``
+
+    Parameters
+    ----------
+    angular_freq : Quantity
+        Angular frequency (cycles/rad or equivalent).
+    focal_length : Quantity
+        System focal length (length).
+
+    Returns
+    -------
+    Quantity
+        Image-plane spatial frequency in cycles/mm.
+    """
+    return (angular_freq / focal_length).to(u.cy_count / u.rad / u.mm) * u.rad  # type: ignore[operator]
 
 
 def reject_unused_params(
