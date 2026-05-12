@@ -455,6 +455,6 @@ class Optics(ImagerComponent):
             Spatial cutoff frequency (in cycles/mm)
         """
         # perfect incoherent optics
-        return (1.0 * u_cy_count) / (ref_wavelength * self.f_number).to(
+        return (1.0 * u_cy_count) / (ref_wavelength * self.f_number).to(  # type: ignore[union-attr]
             u.mm, copy=False
-        )  # type: ignore[union-attr]
+        )
