@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 from numpy.testing import assert_allclose
 
-from opticks import u
+from opticks import u, u_cy_count
 from opticks.imaging_model.imager import Imager
 from opticks.imaging_model.imaging_chain import ImagingChain
 from opticks.imaging_model.processing import Processing
@@ -69,7 +69,9 @@ class TestImagingChain:
         # Processing produces a working MTF model with MTF(0) = 1
         assert chain.processing is not None
         mtf_model = chain.processing.get_resampling_mtf_1d(input_pitch=0.5 * u.m)
-        assert mtf_model.mtf_value(0.0 * u.cy / u.m) == pytest.approx(1.0, abs=1e-9)
+        assert mtf_model.mtf_value(0.0 * u_cy_count / u.m) == pytest.approx(
+            1.0, abs=1e-9
+        )
 
     # --- Projection ---
 

@@ -16,7 +16,7 @@ from matplotlib import pyplot as plt
 from numpy.typing import NDArray
 from prysm._richdata import RichData
 
-from opticks import u
+from opticks import u, u_cy_count
 from opticks.contrast_model.detector_mtf import (
     detector_crosstalk_mtf_1d,
     detector_cte_mtf_1d,
@@ -95,7 +95,7 @@ class MTF_Model_1D:
         Parameters
         ----------
         freq_data : ArrayLike[Quantity]
-            List of spatial frequencies (in cy/mm or lp/mm)
+            List of spatial frequencies (in cycles/mm or lp/mm)
         spatial_freqs : ArrayLike[np.float64]
             List of corresponding MTF values (should be less than or equal to 1)
         id : str
@@ -223,7 +223,7 @@ class MTF_Model_1D:
         Parameters
         ----------
         mtf_2d : RichData
-            2D MTF data (line freq should be in cy/mm)
+            2D MTF data (line freq should be in cycles/mm)
         slice : str
             slice type (e.g., "x" or "y" direction)
 
@@ -238,7 +238,7 @@ class MTF_Model_1D:
 
         if not isinstance(mtf_2d.dx, Quantity):
             # MTF 2D has no units, add units to fx
-            fx = fx * u.cy / u.mm
+            fx = fx * u_cy_count / u.mm
 
         # generate the model
         return MTF_Model_1D.external_data(fx, mtf_values, id=f"MTF in {slice}")
@@ -516,7 +516,7 @@ class MTF_Model_1D:
 
         def value_func(input_line_freq):
             return detector_diffusion_mtf(
-                input_line_freq.to(u.cy / u.mm).value,
+                input_line_freq.to(u_cy_count / u.mm).value,
                 model,
                 alpha,
                 L_o,
@@ -907,8 +907,8 @@ def _detector_sampling_mtf(
         MTF value (usually between 0 and 1, though can be negative)
     """
 
-    # pixel pitch (um) x input line freq (cycles/mm)
-    a_fx = (pixel_pitch * input_line_freq / u.cy).decompose()
+    # a_fx is physically cycles/pixel; /u_cy_count strips the unit label to dimensionless for np.sinc
+    a_fx = (pixel_pitch * input_line_freq / u_cy_count).decompose()
 
     # This is the alternative formulation
     # a_fx = (input_line_freq / self.nyquist_freq).to_reduced_units()/2
@@ -916,8 +916,7 @@ def _detector_sampling_mtf(
     # This is the alternative formulation (negative values possible)
     # return np.sin(np.pi * a_fx) / (np.pi * a_fx)
 
-    with u.set_enabled_equivalencies(u.dimensionless_angles()):
-        mtf_value = np.sinc(a_fx)
+    mtf_value = np.sinc(a_fx.value)
 
     # force return float
     return _force_return_float(mtf_value)
@@ -949,8 +948,8 @@ def _smear_mtf(
     float | NDArray[np.float64]
         MTF value (usually between 0 and 1, though can be negative)
     """
-    # pixel pitch (um) x input line freq (cycles/mm)
-    a_fx = pixel_pitch * input_line_freq / u.cy
+    # a_fx is physically cycles/pixel; /u_cy_count strips the unit label to dimensionless
+    a_fx = pixel_pitch * input_line_freq / u_cy_count
 
     mtf_value = np.sinc((blur_extent * a_fx).decompose().value)  # type: ignore[union-attr]
 
@@ -992,8 +991,8 @@ def _jitter_mtf(
         MTF value between 0 and 1
     """
 
-    # pixel pitch (um) x input line freq (cycles/mm)
-    a_fx = pixel_pitch * input_line_freq / u.cy
+    # a_fx is physically cycles/pixel; /u_cy_count strips the unit label to dimensionless
+    a_fx = pixel_pitch * input_line_freq / u_cy_count
 
     mtf_value = np.exp(-2 * ((np.pi * jitter_stdev * a_fx).decompose() ** 2))  # type: ignore[union-attr]
 

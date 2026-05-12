@@ -9,7 +9,7 @@ from astropy.units import Quantity
 from prysm._richdata import RichData
 from pydantic import Field
 
-from opticks import u
+from opticks import u, u_cy_count
 from opticks.contrast_model.mtf import MTF_Model_1D
 from opticks.contrast_model.optics_mtf import FieldAberrationModel
 from opticks.imaging_model.aperture import Aperture
@@ -455,4 +455,6 @@ class Optics(ImagerComponent):
             Spatial cutoff frequency (in cycles/mm)
         """
         # perfect incoherent optics
-        return (1.0 * u.cy) / (ref_wavelength * self.f_number).to(u.mm, copy=False)  # type: ignore[union-attr]
+        return (1.0 * u_cy_count) / (ref_wavelength * self.f_number).to(
+            u.mm, copy=False
+        )  # type: ignore[union-attr]

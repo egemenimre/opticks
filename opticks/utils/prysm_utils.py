@@ -357,7 +357,7 @@ def richdata_with_units(rich_data: RichData, dx_units: Unit = Unit("mm")) -> Ric
     # data is a simple ndarray without units
     data: RichData = copy.deepcopy(rich_data.data)
 
-    # inter-sample spacing, mm for PSF and cy/mm for MTF
+    # inter-sample spacing, mm for PSF and cycles/mm for MTF
     dx = rich_data.dx * dx_units
 
     # wavelength of light, um

@@ -9,7 +9,7 @@ import pytest
 from astropy.units import Quantity
 from numpy.testing import assert_allclose
 
-from opticks import u
+from opticks import u, u_cy_count
 from opticks.contrast_model.detector_mtf import (
     DetectorDiffusionModel,
     DetectorDiffusionPreset,
@@ -19,7 +19,7 @@ from opticks.imaging_model.detector import Channel, Detector
 
 
 class TestDetectorMTF:
-    input_line_freq: Quantity = 30 * u.cy / u.mm
+    input_line_freq: Quantity = 30 * u_cy_count / u.mm
 
     @pytest.fixture(scope="class")
     def detector(self, pushbroom_yaml) -> Detector:
@@ -48,7 +48,7 @@ class TestDetectorMTF:
             depletion_depth=15 * u.um,
         )
 
-        assert mtf_model.mtf_value(30 * u.cy / u.mm) == pytest.approx(truth, 1e-9)
+        assert mtf_model.mtf_value(30 * u_cy_count / u.mm) == pytest.approx(truth, 1e-9)
 
     def test_mtf_diffusion_bsi_2(self):
         """Tests the BSI-2 diffusion MTF (passivated back surface)."""
@@ -62,7 +62,7 @@ class TestDetectorMTF:
             depletion_depth=1.5 * u.um,
         )
 
-        assert mtf_model.mtf_value(30 * u.cy / u.mm) == pytest.approx(truth, 1e-9)
+        assert mtf_model.mtf_value(30 * u_cy_count / u.mm) == pytest.approx(truth, 1e-9)
 
     def test_mtf_diffusion_bsi_3(self):
         """Tests the BSI-3 diffusion MTF (thick substrate, general S)."""
@@ -77,7 +77,7 @@ class TestDetectorMTF:
             diffusion_coeff=15 * u.cm**2 / u.s,
         )
 
-        assert mtf_model.mtf_value(15 * u.cy / u.mm) == pytest.approx(truth, 1e-9)
+        assert mtf_model.mtf_value(15 * u_cy_count / u.mm) == pytest.approx(truth, 1e-9)
 
     def test_mtf_diffusion_fsi_1(self):
         """Tests the FSI-1 diffusion MTF (finite field-free bulk)."""
@@ -91,7 +91,7 @@ class TestDetectorMTF:
             depletion_depth=2 * u.um,
         )
 
-        assert mtf_model.mtf_value(30 * u.cy / u.mm) == pytest.approx(truth, 1e-9)
+        assert mtf_model.mtf_value(30 * u_cy_count / u.mm) == pytest.approx(truth, 1e-9)
 
     def test_mtf_diffusion_fsi_2(self):
         """Tests the FSI-2 diffusion MTF (semi-infinite bulk)."""
@@ -104,7 +104,7 @@ class TestDetectorMTF:
             depletion_depth=3 * u.um,
         )
 
-        assert mtf_model.mtf_value(30 * u.cy / u.mm) == pytest.approx(truth, 1e-9)
+        assert mtf_model.mtf_value(30 * u_cy_count / u.mm) == pytest.approx(truth, 1e-9)
 
     def test_mtf_diffusion_at_zero(self):
         """Tests that diffusion MTF approaches 1 at near-zero frequency."""
@@ -116,7 +116,9 @@ class TestDetectorMTF:
             depletion_depth=15 * u.um,
         )
 
-        assert mtf_model.mtf_value(0.001 * u.cy / u.mm) == pytest.approx(1.0, abs=1e-6)
+        assert mtf_model.mtf_value(0.001 * u_cy_count / u.mm) == pytest.approx(
+            1.0, abs=1e-6
+        )
 
     def test_mtf_diffusion_in_range(self):
         """Tests that all presets produce MTF in [0, 1] at a typical spatial frequency."""
@@ -127,7 +129,7 @@ class TestDetectorMTF:
                 preset=preset,
                 absorption_coeff=alpha,
             )
-            val = mtf_model.mtf_value(30 * u.cy / u.mm)
+            val = mtf_model.mtf_value(30 * u_cy_count / u.mm)
             assert 0 <= val <= 1, f"MTF out of range for preset {preset}: {val}"
 
     def test_mtf_diffusion_preset_matches_direct(self):
@@ -146,7 +148,7 @@ class TestDetectorMTF:
             depletion_depth=15 * u.um,
         )
 
-        freq = 30 * u.cy / u.mm
+        freq = 30 * u_cy_count / u.mm
         assert preset_model.mtf_value(freq) == pytest.approx(
             direct_model.mtf_value(freq), 1e-9
         )
@@ -154,7 +156,7 @@ class TestDetectorMTF:
     def test_mtf_diffusion_preset_override(self):
         """Tests that overriding a preset parameter changes the result."""
         alpha = 0.19 / u.um
-        freq = 30 * u.cy / u.mm
+        freq = 30 * u_cy_count / u.mm
 
         default_model = MTF_Model_1D.detector_diffusion_preset(
             preset=DetectorDiffusionPreset.SCIENTIFIC_CCD,
@@ -212,7 +214,7 @@ class TestDetectorMTF:
                 field_free_depth=17 * u.um,
                 depletion_depth=0.001 * u.um,  # unrealistically small → eta0 < 0
             )
-            mtf_model.mtf_value(100 * u.cy / u.mm)
+            mtf_model.mtf_value(100 * u_cy_count / u.mm)
 
     # --- Detector crosstalk MTF tests ---
 
@@ -228,14 +230,14 @@ class TestDetectorMTF:
             crosstalk_xd=0.005,
         )
 
-        assert mtf_model.mtf_value(30 * u.cy / u.mm) == pytest.approx(truth, 1e-9)
+        assert mtf_model.mtf_value(30 * u_cy_count / u.mm) == pytest.approx(truth, 1e-9)
 
     def test_mtf_crosstalk_xd_zero_matches_1d(self):
         """When xd=0, the model matches 1 - 2*Xs*(1 - cos(2*pi*f*p))."""
         xs = 0.03
         pitch = 13 * u.um
         p_mm = pitch.to(u.mm).value  # pyright: ignore[reportAttributeAccessIssue]
-        freqs = np.array([10, 20, 30, 38.46]) * u.cy / u.mm
+        freqs = np.array([10, 20, 30, 38.46]) * u_cy_count / u.mm
 
         mtf_model = MTF_Model_1D.detector_crosstalk(
             pixel_pitch=pitch,
@@ -254,13 +256,13 @@ class TestDetectorMTF:
             crosstalk_xd=0.005,
         )
 
-        assert mtf_model.mtf_value(0 * u.cy / u.mm) == pytest.approx(1.0)
+        assert mtf_model.mtf_value(0 * u_cy_count / u.mm) == pytest.approx(1.0)
 
     def test_mtf_crosstalk_at_nyquist(self):
         """At Nyquist (f=1/2p), MTF = 1 - 4*(Xs + 2*Xd)."""
         xs, xd = 0.03, 0.005
         pitch = 13 * u.um
-        f_ny = 1 / (2 * pitch.to(u.mm).value) * u.cy / u.mm  # pyright: ignore[reportAttributeAccessIssue]
+        f_ny = 1 / (2 * pitch.to(u.mm).value) * u_cy_count / u.mm  # pyright: ignore[reportAttributeAccessIssue]
 
         mtf_model = MTF_Model_1D.detector_crosstalk(
             pixel_pitch=pitch,
@@ -273,7 +275,7 @@ class TestDetectorMTF:
 
     def test_mtf_crosstalk_in_range(self):
         """Crosstalk MTF stays in [0, 1] for typical detector parameters."""
-        freqs = np.linspace(0, 40, 100) * u.cy / u.mm
+        freqs = np.linspace(0, 40, 100) * u_cy_count / u.mm
 
         mtf_model = MTF_Model_1D.detector_crosstalk(
             pixel_pitch=13 * u.um,

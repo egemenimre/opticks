@@ -9,7 +9,7 @@ import pytest
 from astropy.units import Quantity
 from astropy.units import isclose as qty_isclose
 
-from opticks import u
+from opticks import u, u_cy_count
 from opticks.contrast_model.mtf import MTF_Model_1D
 from opticks.contrast_model.optics_mtf import FieldAberrationModel
 from opticks.imaging_model.optics import Optics
@@ -17,7 +17,7 @@ from opticks.imaging_model.optics import Optics
 
 class TestOpticsMTF:
     ref_wavelength: Quantity = 650 * u.nm
-    input_line_freq: Quantity = 30 * u.cy / u.mm
+    input_line_freq: Quantity = 30 * u_cy_count / u.mm
 
     @pytest.fixture(scope="class")
     def optics(self, pushbroom_yaml) -> Optics:
@@ -194,7 +194,7 @@ class TestFieldAberrationModel:
         field_mtf = optics.field_mtf_model_1d(zero_model, h=1.0, wavelength=wvl)
         ideal_mtf = MTF_Model_1D.ideal_optics(optics.spatial_cutoff_freq(wvl), wvl)
 
-        freq = 30 * u.cy / u.mm
+        freq = 30 * u_cy_count / u.mm
         assert field_mtf.mtf_value(freq) == pytest.approx(
             ideal_mtf.mtf_value(freq), rel=1e-9
         )
@@ -212,7 +212,7 @@ class TestFieldAberrationModel:
             optics.spatial_cutoff_freq(wvl), w_rms=w_rms_waves, wavelength=wvl
         )
 
-        freq = 30 * u.cy / u.mm
+        freq = 30 * u_cy_count / u.mm
         assert field_mtf.mtf_value(freq) == pytest.approx(
             direct_mtf.mtf_value(freq), rel=1e-12
         )
@@ -224,7 +224,7 @@ class TestFieldAberrationModel:
             self.w040, self.w131, self.w222, self.w220, wvl
         )
 
-        freq = 30 * u.cy / u.mm
+        freq = 30 * u_cy_count / u.mm
         h_values = [0.0, 0.5, 1.0]
         mtf_values = [
             optics.field_mtf_model_1d(model, h=h, wavelength=wvl).mtf_value(freq)

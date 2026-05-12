@@ -15,7 +15,7 @@ from prysm.fttools import pad2d
 from prysm.geometry import circle
 from prysm.propagation import focus
 
-from opticks import u
+from opticks import u, u_cy_count
 from opticks.contrast_model.mtf import MTF_Model_1D
 from opticks.imaging_model.optics import Aperture, Optics
 from opticks.utils.prysm_utils import OptPathDiff
@@ -49,13 +49,13 @@ class TestOptics:
         # set up
         ref_wavelength = 640 * u.nm
 
-        truth = 78.70011623401781 * u.cy / u.mm
+        truth = 78.70011623401781 * u_cy_count / u.mm
 
         # computation
         cutoff_freq = optics.spatial_cutoff_freq(ref_wavelength)
 
         # verification
-        np.testing.assert_allclose(cutoff_freq, truth, atol=0.00001 * u.cy / u.mm)
+        np.testing.assert_allclose(cutoff_freq, truth, atol=0.00001 * u_cy_count / u.mm)
 
     def test_circle_aperture(self, optics):
         """Tests the circle aperture."""
@@ -316,7 +316,7 @@ class TestOptics:
         assert isinstance(mtf_1d_optics, MTF_Model_1D)
 
         # both should produce the same MTF values
-        test_freq = np.linspace(0, 50, 10) * u.cy / u.mm
+        test_freq = np.linspace(0, 50, 10) * u_cy_count / u.mm
         np.testing.assert_array_equal(
             mtf_1d.mtf_value(test_freq), mtf_1d_optics.mtf_value(test_freq)
         )

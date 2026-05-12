@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from opticks import u
+from opticks import u, u_cy_count
 from opticks.imaging_model.processing import Processing, ProcessingParams
 from tests import process_paths
 
@@ -57,11 +57,11 @@ class TestProcessing:
     def test_get_resampling_mtf_1d_dc_equal_one(self, processing: Processing):
         """MTF model returned by get_resampling_mtf_1d has MTF(0) = 1."""
         model = processing.get_resampling_mtf_1d(input_pitch=1.0 * u.m)
-        assert model.mtf_value(0.0 * u.cy / u.m) == pytest.approx(1.0, abs=1e-9)
+        assert model.mtf_value(0.0 * u_cy_count / u.m) == pytest.approx(1.0, abs=1e-9)
 
     def test_get_resampling_mtf_1d_output_pitch_override(self, processing: Processing):
         """Runtime output_pitch override changes the MTF relative to the YAML default."""
-        freqs = np.array([0.1, 0.3]) * u.cy / u.m
+        freqs = np.array([0.1, 0.3]) * u_cy_count / u.m
         model_default = processing.get_resampling_mtf_1d(input_pitch=0.5 * u.m)
         model_override = processing.get_resampling_mtf_1d(
             input_pitch=0.5 * u.m, output_pitch=2.0 * u.m
@@ -73,7 +73,7 @@ class TestProcessing:
 
     def test_get_resampling_mtf_1d_varying_input_pitch(self, processing: Processing):
         """Different input_pitch values produce different MTF curves (SSD variation)."""
-        freq = 0.3 * u.cy / u.m
+        freq = 0.3 * u_cy_count / u.m
         mtf_upsample = processing.get_resampling_mtf_1d(
             input_pitch=2.0 * u.m
         ).mtf_value(freq)

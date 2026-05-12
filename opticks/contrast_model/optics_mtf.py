@@ -17,7 +17,7 @@ from numpy.typing import NDArray
 from prysm._richdata import RichData
 from prysm.otf import mtf_from_psf
 
-from opticks import u
+from opticks import u, u_cy_count
 from opticks.utils.prysm_utils import richdata_with_units
 
 # ---------------------------------------------------------------------------
@@ -48,14 +48,13 @@ def _ideal_optical_mtf(
         MTF value between 0 and 1
     """
 
-    # normalised optical frequency
-    nu = input_line_freq / spatial_cutoff_freq
+    # normalised optical frequency (cycles/cycles → dimensionless ratio, stripped for arccos)
+    nu = (input_line_freq / spatial_cutoff_freq).decompose().value
     # This is the alternative formulation
     # psi = np.arccos(f_ov_fc)
     # mtf_ideal_optical = 2/np.pi * (psi-np.cos(psi)*np.sin(psi))
 
-    with u.set_enabled_equivalencies(u.dimensionless_angles()):
-        mtf_value = 2 / np.pi * (np.arccos(nu) - nu * np.sqrt(1 - nu**2))
+    mtf_value = 2 / np.pi * (np.arccos(nu) - nu * np.sqrt(1 - nu**2))
 
     # force return float
     return _force_return_float(mtf_value)
@@ -163,7 +162,7 @@ def _psf_to_mtf(psf: RichData, with_units=False) -> RichData:
     Returns
     -------
     RichData
-        Modulation Transfer Function (MTF) with spacing in cy/mm
+        Modulation Transfer Function (MTF) with spacing in cycles/mm
     """
 
     if isinstance(psf.dx, Quantity):
@@ -182,11 +181,11 @@ def _psf_to_mtf(psf: RichData, with_units=False) -> RichData:
             mtf.wavelength = psf.wavelength
 
     # the resulting mtf is guaranteed to be without units
-    # output dx in cy/mm
+    # output dx in cycles/mm
 
     if with_units:
         # add units to MTF
-        return richdata_with_units(mtf, dx_units=u.cy / u.mm)
+        return richdata_with_units(mtf, dx_units=u_cy_count / u.mm)
     else:
         # mtf returned without units
         return mtf

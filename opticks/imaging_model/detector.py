@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 
-from opticks import u
+from opticks import u, u_cy_count
 from opticks.contrast_model.detector_mtf import (
     DetectorDiffusionModel,
     DetectorDiffusionPreset,
@@ -119,7 +119,7 @@ class Channel(BaseModel):
             Nyquist limit in cycles/mm
         """
 
-        return 1 * u.cy / (2 * self.pixel_pitch(with_binning).to(u.mm))
+        return 1 * u_cy_count / (2 * self.pixel_pitch(with_binning).to(u.mm))
 
     def pixel_count_frame(self, with_binning: bool = True) -> Quantity:
         """

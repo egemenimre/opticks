@@ -22,7 +22,7 @@ import numpy as np
 from astropy.units import Quantity
 from numpy.typing import NDArray
 
-from opticks import u
+from opticks import u, u_cy_count
 from opticks.contrast_model.mtf_utils import (
     check_mtf_below_unity,
     check_mtf_nonneg,
@@ -279,7 +279,7 @@ def detector_diffusion_mtf(
 ) -> float | NDArray[np.float64]:
     """Dispatcher for the detector diffusion MTF.
 
-    All length parameters are in µm, frequency in cy/mm (converted internally).
+    All length parameters are in µm, frequency in cycles/mm (converted internally).
     Returns normalised MTF = η(f) / η(f≈0).
     """
     f = np.atleast_1d(np.asarray(input_line_freq_cy_mm, dtype=float)) / 1000  # cy/um
@@ -355,7 +355,7 @@ def detector_crosstalk_mtf(
     Parameters
     ----------
     fx, fy : Quantity
-        Spatial frequencies (e.g. in cy/mm).
+        Spatial frequencies (e.g. in cycles/mm).
     xs : float
         Side-neighbour crosstalk coefficient (dimensionless fraction).
     xd : float
@@ -368,9 +368,9 @@ def detector_crosstalk_mtf(
     float | NDArray[np.float64]
         Crosstalk MTF value(s).
     """
-    f_nyq = u.cy / (2 * pixel_pitch)
-    cos_x = np.cos(np.pi * (fx / f_nyq).decompose().value * u.rad)
-    cos_y = np.cos(np.pi * (fy / f_nyq).decompose().value * u.rad)
+    f_nyq = u_cy_count / (2 * pixel_pitch)
+    cos_x = np.cos(np.pi * (fx / f_nyq).decompose() * u.rad)
+    cos_y = np.cos(np.pi * (fy / f_nyq).decompose() * u.rad)
     mtf = (1 - 4 * xs - 4 * xd) + 2 * xs * (cos_x + cos_y) + 4 * xd * cos_x * cos_y
 
     label = f"crosstalk (xs={xs}, xd={xd})"
@@ -393,7 +393,9 @@ def detector_crosstalk_mtf_1d(
     When ``xd = 0`` this reduces to the classical nearest-neighbour formula
     ``1 - 2Xs(1 - cos(2π f P))``.
     """
-    return detector_crosstalk_mtf(input_line_freq, 0 * u.cy / u.mm, xs, xd, pixel_pitch)
+    return detector_crosstalk_mtf(
+        input_line_freq, 0 * u_cy_count / u.mm, xs, xd, pixel_pitch
+    )
 
 
 # ---------- CTE MTF (Charge Transfer Efficiency) ----------
@@ -447,7 +449,7 @@ def detector_cte_mtf_1d(
     Parameters
     ----------
     input_line_freq : Quantity
-        Spatial frequency (e.g. in cy/mm).
+        Spatial frequency (e.g. in cycles/mm).
     num_pixels : int
         Number of pixels between the target pixel and the readout register.
     num_phases : int
@@ -466,7 +468,7 @@ def detector_cte_mtf_1d(
         CTE MTF value(s).
     """
     num_transfers = (num_pixels + tdi_stages) * num_phases
-    f_nyq = u.cy / (2 * pixel_pitch)
+    f_nyq = u_cy_count / (2 * pixel_pitch)
     cos_term = np.cos(np.pi * (input_line_freq / f_nyq).decompose() * u.rad)
     arg = num_transfers * (1.0 - cte) * (1.0 - cos_term)
     mtf = np.exp(-arg)
