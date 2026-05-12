@@ -25,7 +25,7 @@ from opticks.utils.prysm_utils import richdata_with_units
 # ---------------------------------------------------------------------------
 
 
-def _ideal_optical_mtf(
+def ideal_optical_mtf(
     input_line_freq: Quantity, spatial_cutoff_freq: Quantity
 ) -> float | NDArray[np.float64]:
     """
@@ -60,7 +60,7 @@ def _ideal_optical_mtf(
     return _force_return_float(mtf_value)
 
 
-def _aberrated_optical_mtf(
+def aberrated_optical_mtf(
     input_line_freq: Quantity,
     spatial_cutoff_freq: Quantity,
     w_rms: float | NDArray[np.float64],
@@ -89,7 +89,7 @@ def _aberrated_optical_mtf(
     """
 
     # ideal mtf
-    mtf_ideal = _ideal_optical_mtf(input_line_freq, spatial_cutoff_freq)
+    mtf_ideal = ideal_optical_mtf(input_line_freq, spatial_cutoff_freq)
 
     # aberration transfer factor
     atf = _aberration_transfer_factor(input_line_freq, spatial_cutoff_freq, w_rms)
