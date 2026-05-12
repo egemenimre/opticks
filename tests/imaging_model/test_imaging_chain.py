@@ -68,7 +68,7 @@ class TestImagingChain:
         assert chain.imager.optics.focal_length.to(u.mm).value > 0
         # Processing produces a working MTF model with MTF(0) = 1
         assert chain.processing is not None
-        mtf_model = chain.processing.get_resampling_mtf_1d(input_pitch=0.5 * u.m)
+        mtf_model = chain.processing.get_resampling_mtf(input_pitch=0.5 * u.m)
         assert mtf_model.mtf_value(0.0 * u_cy_count / u.m) == pytest.approx(
             1.0, abs=1e-9
         )
