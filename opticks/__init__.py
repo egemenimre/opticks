@@ -10,6 +10,19 @@ import portion as Portion
 from astropy import units as u
 from astropy.units import Quantity
 
+# Pure counting cycle unit: 1 cycle = 1 (dimensionless), not 2π rad.
+# astropy's u.cy = 2π rad (an angle unit). This unit is used for spatial
+# and angular frequency ratios in the MTF chain where "cycles" is a
+# dimensionless count, not an angle.
+cy_count = u.def_unit(
+    ["cycles", "cy_count"],
+    doc="Pure counting cycle — an irreducible unit distinct from astropy's "
+    "u.cy (= 2π rad). Used for spatial and angular frequency throughout "
+    "the MTF chain. Registered into the astropy units namespace, so it is "
+    "also accessible as ``u.cycles`` or ``u.cy_count``.",
+    namespace=u.__dict__,
+)
+
 
 class UnitInterval(Portion.Interval):
     """Subclass the Interval class to handle units.
