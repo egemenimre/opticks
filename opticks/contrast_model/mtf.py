@@ -17,9 +17,10 @@ from numpy.typing import NDArray
 from prysm._richdata import RichData
 
 from opticks import u, u_cy_count
+from opticks.contrast_model.aerosol_mtf import aerosol_kopeika_mtf
 from opticks.contrast_model.detector_mtf import (
     detector_crosstalk_mtf_1d,
-    detector_cte_mtf_1d,
+    detector_cte_mtf,
     detector_diffusion_mtf,
     validate_crosstalk_params,
     validate_cte_params,
@@ -27,12 +28,12 @@ from opticks.contrast_model.detector_mtf import (
 )
 from opticks.contrast_model.mtf_utils import reject_unused_params
 from opticks.contrast_model.optics_mtf import (
-    _aberrated_optical_mtf,
-    _ideal_optical_mtf,
+    aberrated_optical_mtf,
+    ideal_optical_mtf,
 )
 from opticks.contrast_model.processing_mtf import (
     ResamplingKernel,
-    resampling_mtf_1d,
+    resampling_mtf,
     validate_resampling_params,
 )
 from opticks.utils.math_utils import InterpolatorWithUnits, InterpolatorWithUnitTypes
@@ -157,7 +158,7 @@ class MTF_Model_1D:
 
         # set the value function (with the fixed spatial cutoff frequency)
         def value_func(input_line_freq):
-            return _ideal_optical_mtf(input_line_freq, spatial_cutoff_freq)
+            return ideal_optical_mtf(input_line_freq, spatial_cutoff_freq)
 
         return MTF_Model_1D(id, value_func)
 
@@ -204,7 +205,7 @@ class MTF_Model_1D:
 
         # set the value function (with the fixed spatial cutoff frequency and w_rms)
         def value_func(input_line_freq):
-            return _aberrated_optical_mtf(input_line_freq, spatial_cutoff_freq, w_rms)
+            return aberrated_optical_mtf(input_line_freq, spatial_cutoff_freq, w_rms)
 
         return MTF_Model_1D(id, value_func)
 
@@ -739,7 +740,7 @@ class MTF_Model_1D:
         )
 
         def value_func(input_line_freq):
-            return detector_cte_mtf_1d(
+            return detector_cte_mtf(
                 input_line_freq, num_pixels, num_phases, cte, pixel_pitch, tdi_stages
             )
 
@@ -807,7 +808,7 @@ class MTF_Model_1D:
         )
 
         def value_func(input_line_freq):
-            return resampling_mtf_1d(
+            return resampling_mtf(
                 input_line_freq,
                 kernel,
                 input_pitch,
