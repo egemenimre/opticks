@@ -27,7 +27,7 @@ import numpy as np
 from astropy.units import Quantity
 from numpy.typing import NDArray
 
-from opticks import u
+from opticks import u, u_cy_count
 
 
 def img_freq_to_angular(
@@ -73,7 +73,7 @@ def angular_freq_to_img(
     Quantity
         Image-plane spatial frequency in cycles/mm.
     """
-    return (angular_freq / focal_length).to(u.cy_count / u.rad / u.mm) * u.rad  # type: ignore[operator]
+    return (angular_freq / focal_length).to(u_cy_count / u.rad / u.mm) * u.rad  # type: ignore[operator]
 
 
 def reject_unused_params(
