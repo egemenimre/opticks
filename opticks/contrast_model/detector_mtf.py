@@ -427,7 +427,7 @@ def validate_cte_params(
         raise ValueError(f"cte must be in [0, 1], got {cte}.")
 
 
-def detector_cte_mtf_1d(
+def detector_cte_mtf(
     input_line_freq: Quantity,
     num_pixels: int,
     num_phases: int,
