@@ -36,6 +36,10 @@ from opticks.contrast_model.processing_mtf import (
     resampling_mtf,
     validate_resampling_params,
 )
+from opticks.contrast_model.turbulence_mtf import (
+    long_exposure_turbulence_mtf,
+    short_exposure_turbulence_mtf,
+)
 from opticks.utils.math_utils import InterpolatorWithUnits, InterpolatorWithUnitTypes
 
 
@@ -742,6 +746,148 @@ class MTF_Model_1D:
         def value_func(input_line_freq):
             return detector_cte_mtf(
                 input_line_freq, num_pixels, num_phases, cte, pixel_pitch, tdi_stages
+            )
+
+        return MTF_Model_1D(id_str, value_func)
+
+    @staticmethod
+    def long_exposure_turbulence(
+        r0: Quantity,
+        wavelength: Quantity,
+        focal_length: Quantity,
+    ) -> "MTF_Model_1D":
+        """Long-exposure Kolmogorov turbulence MTF (Fried 1966).
+
+        ``MTF(f) = exp[-3.44 · (λ·f·F/r0)^(5/3)]``
+
+        Use when the integration time ``T ≫ τ₀`` (atmospheric coherence
+        time). τ₀ is wavelength-dependent (∝ λ^(6/5)) — see the
+        ``atmospheric_mtf`` module docstring for per-band guidance.
+
+        Parameters
+        ----------
+        r0 : Quantity["length"]
+            Fried's coherence length (e.g. from ``r0_from_seeing`` or
+            ``r0_from_hv_profile``).
+        wavelength : Quantity["length"]
+            Wavelength.
+        focal_length : Quantity["length"]
+            System focal length.
+
+        Returns
+        -------
+        MTF_Model_1D
+            Long-exposure turbulence MTF model.
+        """
+        id_str = (
+            f"Long-Exposure Turbulence MTF: r0={r0:.4g}, "
+            f"λ={wavelength:.4g}, F={focal_length:.4g}"
+        )
+
+        def value_func(input_line_freq):
+            return long_exposure_turbulence_mtf(
+                input_line_freq, r0, wavelength, focal_length
+            )
+
+        return MTF_Model_1D(id_str, value_func)
+
+    @staticmethod
+    def short_exposure_turbulence(
+        r0: Quantity,
+        wavelength: Quantity,
+        focal_length: Quantity,
+        aperture_diameter: Quantity,
+        tilt_correction: float = 1.0,
+    ) -> "MTF_Model_1D":
+        """Short-exposure (tilt-removed) Kolmogorov turbulence MTF.
+
+        ``MTF(f) = exp{-3.44 · x^(5/3) · [1 - α · (λ·f·F/D)^(1/3)]}``
+        with ``x = λ·f·F/r0``.
+
+        Use when ``T ≲ τ₀``. See the ``atmospheric_mtf`` module docstring
+        for wavelength-dependent τ₀ guidance.
+
+        Parameters
+        ----------
+        r0 : Quantity["length"]
+            Fried's coherence length.
+        wavelength : Quantity["length"]
+            Wavelength.
+        focal_length : Quantity["length"]
+            System focal length.
+        aperture_diameter : Quantity["length"]
+            Entrance pupil / aperture diameter.
+        tilt_correction : float, optional
+            Propagation-regime factor ``α``: 1.0 near-field (default),
+            0.5 far-field. See ``short_exposure_turbulence_mtf`` for
+            guidance on choosing between the two.
+
+        Returns
+        -------
+        MTF_Model_1D
+            Short-exposure turbulence MTF model.
+        """
+        id_str = (
+            f"Short-Exposure Turbulence MTF: r0={r0:.4g}, "
+            f"λ={wavelength:.4g}, F={focal_length:.4g}, D={aperture_diameter:.4g}, "
+            f"α={tilt_correction}"
+        )
+
+        def value_func(input_line_freq):
+            return short_exposure_turbulence_mtf(
+                input_line_freq,
+                r0,
+                wavelength,
+                focal_length,
+                aperture_diameter,
+                tilt_correction,
+            )
+
+        return MTF_Model_1D(id_str, value_func)
+
+    @staticmethod
+    def aerosol_kopeika(
+        scattering_optical_thickness: float,
+        cutoff_freq: Quantity,
+        focal_length: Quantity,
+    ) -> "MTF_Model_1D":
+        """Kopeika aerosol scattering MTF (classical piecewise form).
+
+        ``MTF(f) = exp[-τ_sc · (ν/ν_c)²]`` for ``ν ≤ ν_c``
+        ``MTF(f) = exp[-τ_sc]``             for ``ν > ν_c``
+
+        where ``ν = f · F`` is the angular frequency in cycles/rad.
+
+        DC-normalised — pure path attenuation is not included.
+        Temporally static (aerosols change on minute scales, not ms).
+
+        Parameters
+        ----------
+        scattering_optical_thickness : float
+            ``τ_sc`` along the path (dimensionless). Compute via
+            ``tau_from_visibility`` or ``AtmosphericModel.tau_sc``.
+        cutoff_freq : Quantity
+            Aerosol angular cutoff frequency (cycles/rad). Roughly
+            ``ν_c ≈ a / λ`` where ``a`` is the dominant aerosol radius.
+        focal_length : Quantity["length"]
+            System focal length.
+
+        Returns
+        -------
+        MTF_Model_1D
+            Aerosol MTF model.
+        """
+        id_str = (
+            f"Aerosol Kopeika MTF: τ_sc={scattering_optical_thickness:.4g}, "
+            f"ν_c={cutoff_freq:.4g}, F={focal_length:.4g}"
+        )
+
+        def value_func(input_line_freq):
+            return aerosol_kopeika_mtf(
+                input_line_freq,
+                scattering_optical_thickness,
+                cutoff_freq,
+                focal_length,
             )
 
         return MTF_Model_1D(id_str, value_func)
