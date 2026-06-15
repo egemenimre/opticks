@@ -31,6 +31,9 @@ The following MTF types are supported:
 - Detector Diffusion Preset ({py:meth}`.MTF_Model_1D.detector_diffusion_preset`): Detector diffusion MTF from a predefined detector category (BSI CCD, BSI sCMOS, BSI IR FPA, FSI CMOS, FSI CCD)
 - Detector Crosstalk ({py:meth}`.MTF_Model_1D.detector_crosstalk`): Nearest-neighbour crosstalk MTF model with separate side and diagonal coupling coefficients
 - Detector CTE ({py:meth}`.MTF_Model_1D.detector_cte`): Charge transfer efficiency MTF for CCDs (direction-dependent — instantiate one model per direction)
+- Long-Exposure Turbulence ({py:meth}`.MTF_Model_1D.long_exposure_turbulence`): Kolmogorov long-exposure atmospheric turbulence MTF (Fried 1966), for integration time $T \gg \tau_0$
+- Short-Exposure Turbulence ({py:meth}`.MTF_Model_1D.short_exposure_turbulence`): Tilt-removed Kolmogorov short-exposure turbulence MTF, for $T \lesssim \tau_0$, with near-field / far-field regime selection
+- Aerosol Kopeika ({py:meth}`.MTF_Model_1D.aerosol_kopeika`): Piecewise Kopeika aerosol scattering MTF (normalised to unity at zero spatial frequency; pure attenuation belongs in radiometry, not here)
 - Motion Blur ({py:meth}`.MTF_Model_1D.motion_blur`): Motion blur MTF model
 - Drift/Smear ({py:meth}`.MTF_Model_1D.smear`): Drift/Smear MTF model, the more generalised form of motion blur
 - Jitter ({py:meth}`.MTF_Model_1D.jitter`): Jitter MTF model
@@ -198,6 +201,139 @@ wvl = 650 * u.nm
 mtf_on_axis = optics.field_mtf_model_1d(field_model, h=0.0, wavelength=wvl)
 mtf_mid     = optics.field_mtf_model_1d(field_model, h=0.5, wavelength=wvl)
 mtf_edge    = optics.field_mtf_model_1d(field_model, h=1.0, wavelength=wvl)
+```
+
+## Atmospheric MTF (Turbulence and Aerosol)
+
+The atmospheric MTF tier covers two physically independent contributions:
+
+- **Turbulence MTF** — refractive-index fluctuations along the path; the "boiling" effect that limits ground-based astronomical resolution and adds blur to long imaging paths.
+- **Aerosol MTF** — small-angle forward scattering by haze, dust, smoke and water droplets; loss of contrast through the atmospheric column.
+
+The underlying physics and the Kolmogorov / Kopeika model derivations are in [Atmospheric MTF](sharpness_pt4.md). This section covers the API.
+
+There are two layers — a **low-level** layer (atomic `MTF_Model_1D` static methods) for users who already have $r_0$ or $\tau_\text{sc}$ in hand, and a **high-level** two-axis layer (`AtmosphericModel` × `AtmosphericGeometry`) for users who would rather describe the conditions and the path independently.
+
+### Low-Level — Atomic Static Methods
+
+Use {py:meth}`.MTF_Model_1D.long_exposure_turbulence` / {py:meth}`.MTF_Model_1D.short_exposure_turbulence` / {py:meth}`.MTF_Model_1D.aerosol_kopeika` directly when $r_0$ and $\tau_\text{sc}$ are already known:
+
+```python
+from opticks import u, u_cy_count
+from opticks.contrast_model.mtf import MTF_Model_1D
+
+# Long-exposure turbulence at 550 nm, r0 from measured seeing
+mtf_turb_le = MTF_Model_1D.long_exposure_turbulence(
+    r0=10 * u.cm,
+    wavelength=550 * u.nm,
+    focal_length=optics.focal_length,
+)
+
+# Short-exposure turbulence (frozen atmosphere snapshot, near-field)
+mtf_turb_se = MTF_Model_1D.short_exposure_turbulence(
+    r0=10 * u.cm,
+    wavelength=550 * u.nm,
+    focal_length=optics.focal_length,
+    aperture_diameter=optics.aperture_diameter,
+    tilt_correction=1.0,        # 1.0 near-field, 0.5 far-field
+)
+
+# Kopeika aerosol — τ_sc and ν_c known directly
+mtf_aer = MTF_Model_1D.aerosol_kopeika(
+    scattering_optical_thickness=0.15,
+    cutoff_freq=3e4 * u_cy_count / u.rad,
+    focal_length=optics.focal_length,
+)
+```
+
+### High-Level — Conditions × Geometry
+
+For most users it is easier to describe the atmosphere by **conditions** (what the air is doing) and **geometry** (where the path goes) separately, then let `opticks` resolve $r_0$ and $\tau_\text{sc}$ at the requested wavelength.
+
+- {py:class}`.AtmosphericModel` (dataclass) + {py:class}`.AtmosphericConditions` enum (`CLEAR_DRY`, `STANDARD`, `SUNNY_DAYTIME`, `HAZY`, `FOGGY`) describe **conditions**.
+- {py:class}`.AtmosphericGeometry` (dataclass with `.horizontal()` / `.slant()` classmethods) + {py:class}`.AtmosphericGeometryPreset` enum (`LAB_TABLETOP`, `DRONE_SHORT_RANGE`, `DRONE_LONG_RANGE`, `GROUND_TELESCOPE`, `GND_TO_LO_ALT`, `GND_TO_MID_ALT`, `GND_TO_HI_ALT`, `SATELLITE_LEO_HIRES`, `SATELLITE_LEO_LORES`) describe **path geometry**.
+
+The MTF builders {py:func}`.turbulence_mtf_from_model` and {py:func}`.aerosol_mtf_from_model` take one of each.
+
+```python
+from opticks import u
+from opticks.contrast_model.mtf import MTF_Model_1D
+from opticks.contrast_model.atmospheric_model import (
+    AtmosphericConditions, AtmosphericModel,
+    AtmosphericGeometry, AtmosphericGeometryPreset,
+    ExposureType,
+)
+from opticks.contrast_model.turbulence_mtf import turbulence_mtf_from_model
+from opticks.contrast_model.aerosol_mtf import aerosol_mtf_from_model
+
+# 1. Conditions + geometry from presets — the common path
+atm  = AtmosphericModel.from_conditions(AtmosphericConditions.HAZY)
+geom = AtmosphericGeometryPreset.SATELLITE_LEO_HIRES.geometry
+
+mtf_turb = turbulence_mtf_from_model(
+    atm, geom,
+    wavelength=550 * u.nm,
+    focal_length=optics.focal_length,
+    aperture_diameter=optics.aperture_diameter,
+    zenith_angle=20 * u.deg,        # override default zenith
+)
+mtf_aer = aerosol_mtf_from_model(
+    atm, geom,
+    wavelength=550 * u.nm,
+    focal_length=optics.focal_length,
+)
+
+# Multiply into the system chain like any other tier
+mtf_system = MTF_Model_1D.combined(mtf_optics, mtf_detector, mtf_turb, mtf_aer)
+```
+
+For a **custom path** that does not match a preset (drone at 200 m looking at a target at 7 km altitude, $\zeta = 55°$, frozen atmosphere):
+
+```python
+custom_geom = AtmosphericGeometry.slant(
+    max_altitude=7 * u.km,
+    zenith_angle=55 * u.deg,
+    exposure=ExposureType.SHORT,
+)
+mtf_turb = turbulence_mtf_from_model(
+    atm, custom_geom,
+    wavelength=550 * u.nm,
+    focal_length=optics.focal_length,
+    aperture_diameter=optics.aperture_diameter,
+)
+```
+
+For **custom conditions** (measured visibility, a non-standard Ångström exponent), construct the model directly or via the visibility helper:
+
+```python
+# Use measured visibility instead of a conditions preset
+custom_atm = AtmosphericModel.from_visibility(
+    visibility=8 * u.km,
+    cn2_ground=1.7e-14 * u.m ** (-2 / 3),
+    nu_c=2e4 * u_cy_count / u.rad,
+    angstrom_exponent=1.1,
+)
+```
+
+### Conditions × Geometry — How $r_0$ and $\tau_\text{sc}$ Resolve
+
+The builder functions compute $r_0$ and $\tau_\text{sc}$ from the conditions and the geometry at use-time:
+
+- **Turbulence ($r_0$).**
+  - `HORIZONTAL` geometry → uses `cn2_ground` from conditions over `path_length` via {py:func}`.r0_from_horizontal_path`.
+  - `SLANT` geometry → uses HV profile with `cn2_ground` as the ground-A parameter and `hv_wind` as the upper-altitude wind, integrated to `max_altitude` (or ∞ for the full column) via {py:func}`.r0_from_hv_profile`. Off-zenith pointing is handled by the $\sec(\zeta)$ factor automatically.
+- **Aerosol ($\tau_\text{sc}$).** The reference column $\tau_\text{sc}@550$ nm from conditions is scaled by:
+  - Wavelength: $(550 / \lambda)^q$ with $q$ = `angstrom_exponent`.
+  - Path: $L / H_\text{aer}$ for horizontal; $\sec(\zeta) \cdot (1 - \exp(-H_\text{ac}/H_\text{aer}))$ for slant geometries (with `max_altitude` = $H_\text{ac}$, the target altitude).
+
+The `**overrides` accepted by both builders (`path_length`, `max_altitude`, `zenith_angle`, `tilt_correction`) let the caller tweak a single field of the geometry without constructing a new dataclass.
+
+```{note}
+{py:class}`.AtmosphericModel` has **no MTF methods** — it is a pure physical-state dataclass. The MTF builders are free-standing functions in the `turbulence_mtf` and `aerosol_mtf` modules. This is deliberate: `AtmosphericModel` will be reused by the future radiometric tier (atmospheric transmission, path radiance) without dragging in MTF semantics. Both tiers will share the same conditions description and presets.
+```
+
+```{note}
+Atmospheric turbulence MTF only matters when **$r_0 < D$** (Fried's parameter smaller than the aperture). Otherwise the optics MTF dominates and atmospheric blur is in the noise. Lab paths (a few metres in normal indoor air) have $r_0 \gg D$ for all reasonable apertures, so the `LAB_TABLETOP` geometry returns $\text{MTF} \approx 1$ by design. Same logic for aerosol: visibility > ~23 km gives < 0.5 % MTF loss across the band.
 ```
 
 ## Resampling MTF

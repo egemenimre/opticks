@@ -16,7 +16,7 @@ Imager MTF (as tested in the lab):
   - Detector Sampling
   - Detector Diffusion
   - Cross-talk
-- Cryocoolers, shutters and similar vibration sources on the Imager
+- Cryocoolers, shutters and similar vibration sources on the Imager (which could be different in-lab and as-deployed conditions)
 
 This is usually the requirement (or its breakdown) towards the Imager Supplier. Each item can be directly measured or at least derived via lab measurements. The total Imager MTF is the combination of these items.
 
@@ -33,11 +33,21 @@ This is usually the requirement (or its breakdown) towards the Platform Supplier
 
 While there are numerous sources for drift/smear and jitter, they are not necessarily handled with a large number of MTF models that are multiplied. Rather, their amplitude can be summed properly, taking into account the statistical properties and a single drift/smear magnitude (in along-track and across-track) as well as a single jitter magnitude (in along-track and across-track, though there usually the same) are computed. Then only two MTF contributions are needed per axis: one for the total drift/smear and one for the total jitter.
 
-End-to-End System MTF
+Unprocessed Image MTF
 
 - Platform MTF (see above)
-- Atmospheric aerosol
-- Atmospheric turbulence (where applicable)
+- [Atmospheric aerosol](sharpness_pt4.md#aerosol) — Kopeika piecewise model; the dominant contributor for slant paths through haze (drone at range, satellite imaging through urban / summer continental air).
+- [Atmospheric turbulence](sharpness_pt4.md#atmospheric-turbulence) — Kolmogorov LE/SE model with the Fried parameter $r_0$; dominant for ground-based telescopes and for long horizontal paths over heated ground (ground-to-aircraft surveillance).
+
+The atmospheric tier in `opticks` is documented in detail in [Atmospheric MTF](sharpness_pt4.md), with a worked API example in [Atmospheric MTF (Turbulence and Aerosol)](opticks_mtf.md#atmospheric-mtf-turbulence-and-aerosol).
+
+End-to-End System MTF
+
+- Unprocessed Image MTF (see above)
+- Resampling — interpolation kernel applied when the image is resampled to a different grid (e.g. orthorectification, super-resolution stacking, pan-sharpening alignment).
+- Sharpening / MTF boost — any frequency-boost filter applied in post-processing to partially recover lost contrast.
+
+> **Note on ordering:** For MTF purposes the order of contributors is irrelevant — we simply multiply all terms. However, in a real processing chain the order does matter for noise propagation: sharpening amplifies whatever noise is present at that stage, so applying it before or after resampling (or before or after atmospheric correction) will yield different noise characteristics in the final product, even though the MTF product is identical.
 
 This is usually the requirement (or its breakdown) towards the System Supplier, usually defined (even if via proxy parameters) by the Customer or the Product Team. It is usually not possible to measure each item separately -or even in combination- in the lab. However, they can be modelled and quantified to keep track of the performance. They can be measured once the platform is undergoing tests in the operational conditions (a satellite in space or an aircraft in the air), using dedicated MTF targets.
 
@@ -64,10 +74,15 @@ As an example, for a high-resolution Earth Observation satellite operating in VN
   - Jitter due to high frequency platform vibrations (e.g., reaction wheels) during exposure and during a full TDI column
   - Drift/smear due to low frequency platform vibrations (e.g., flexible body dynamics or propellant sloshing) during exposure and during a full TDI column
 
-- End-to-End System MTF
+- Unprocessed Image MTF
   - Platform MTF (see above)
-  - Atmospheric aerosol
-  - Atmospheric turbulence
+  - [Atmospheric aerosol](sharpness_pt4.md#aerosol)
+  - [Atmospheric turbulence](sharpness_pt4.md#atmospheric-turbulence)
+
+- End-to-End System MTF
+  - Unprocessed Image MTF (see above)
+  - Resampling (e.g. orthorectification grid)
+  - Sharpening / MTF boost (if applied in ground processing)
 
   It should be noted that, many of the Platform MTF contributors for a single exposure (or a single image acquisition of the TDI column) are small enough to be ignored for a high resolution satellite. A 70 cm GSD would correspond to about 0.1 ms line rate (or maximum theoretical exposure duration), during which many of the dynamics are too slow to be of significant concern. Nevertheless, a quick check is recommended for all the items, either in terms of quantity (e.g., drift rate times the exposure duration in terms of pixels) or frequency, where the frequency of the disturbance is significantly smaller than the line rate frequency and it acts not as a drift but as a bias, without introducing a blurring. In this example with the 70 cm GSD and 10 stage-TDI, a single acquisition is at 10000 Hz (0.1 ms) and the total TDI column is at 1000 Hz (1 ms). This is way too fast for most "low frequency-high amplitude" disturbances to cause an appreciable blurring. The higher frequency effects (primarily high acceleration jerks) may cause blurring, and only the "very high frequency-very low amplitude" jitter will feature in the images.
 
