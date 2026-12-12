@@ -34,7 +34,9 @@ def ideal_optical_mtf(
 
     Assumes uniformly illuminated circular aperture, no significant aberrations.
 
-    Returns the MTF value between 0 and 1.
+    Returns the MTF value between 0 and 1: 0 at and above the cutoff, where the
+    aperture passes nothing. The MTF is even in frequency, so a negative frequency
+    gives the same value as its magnitude.
 
     Parameters
     ----------
@@ -53,6 +55,9 @@ def ideal_optical_mtf(
     nu = strip_freq_unit(input_line_freq, u.mm) / strip_freq_unit(
         spatial_cutoff_freq, u.mm
     )
+    # |ν| for an even MTF, capped at the cutoff, where the formula gives 0 and past
+    # which arccos and the square root would give NaN
+    nu = np.minimum(np.abs(nu), 1.0)
     # This is the alternative formulation
     # psi = np.arccos(f_ov_fc)
     # mtf_ideal_optical = 2/np.pi * (psi-np.cos(psi)*np.sin(psi))
@@ -137,8 +142,10 @@ def _aberration_transfer_factor(
     """
 
     # normalised optical frequency; strip_freq_unit refuses astropy's u.cy (2π rad)
-    nu = strip_freq_unit(input_line_freq, u.mm) / strip_freq_unit(
-        spatial_cutoff_freq, u.mm
+    # |ν|, so the factor is even in frequency, like the ideal MTF it multiplies
+    nu = np.abs(
+        strip_freq_unit(input_line_freq, u.mm)
+        / strip_freq_unit(spatial_cutoff_freq, u.mm)
     )
 
     # compute ATF

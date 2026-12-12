@@ -8,16 +8,18 @@ The Modulation Transfer Function (MTF) is useful to define the sharpness of the 
 
 In `opticks`, each MTF contributor is modelled by an {py:class}`.MTF_Model_1D` object. It should be noted that, in reality the MTF is a 2D surface defined for each wavelength (monochromatic) or a combination of wavelengths (polychromatic) and also for each point on the image plane. This {py:class}`.MTF_Model_1D` definition is just a 1D slice in x or y directions, defined for a single point on the image plane. Therefore the optical MTF will be different for the centre of the optical axis or at the edge.
 
-To put {py:class}`.MTF_Model_1D` into use, the following simply generates an Ideal Optical System MTF with a given {py:class}`.Optics` model and a wavelength (as the MTF is wavelength dependent):
+To put {py:class}`.MTF_Model_1D` into use, the following simply generates an Ideal Optical System MTF with a given {py:class}`.Optics` model and a wavelength (as the MTF is wavelength dependent), from the optics' cutoff frequency at that wavelength:
 
 ```python
 from opticks import u
+from opticks.contrast_model.mtf import MTF_Model_1D
 from opticks.imaging_model.optics import Optics
 
 optics = Optics.from_yaml_file("optics_file.yaml")
 wvl = 650 * u.nm
 
-mtf_model = MTF_Model_1D.ideal_optics(wvl, optics)
+cutoff_freq = optics.spatial_cutoff_freq(wvl)
+mtf_model = MTF_Model_1D.ideal_optics(cutoff_freq, wvl)
 ```
 
 The following MTF types are supported:

@@ -4,6 +4,8 @@
 #
 # Licensed under GNU GPL v3.0. See LICENSE.md for more info.
 
+import warnings
+
 import numpy as np
 import pytest
 from astropy.units import Quantity
@@ -318,3 +320,56 @@ class TestOpticsFrequencyUnits:
             strict=True,
         ):
             np.testing.assert_allclose(val_plain, val_cy, rtol=1e-12)
+
+
+class TestIdealOpticsCutoff:
+    """The ideal MTF is 0 at and above the cutoff, with no NaN or warning, and is
+    even in frequency; the aberrated MTF, ideal × ATF, follows."""
+
+    cutoff: Quantity = 100 * u_cy_count / u.mm  # type: ignore[assignment]
+    # 0, 0.5, 1, 1.5 and 3 times the cutoff
+    freqs = Quantity([0.0, 50.0, 100.0, 150.0, 300.0], u_cy_count / u.mm)
+    # 2/π (arccos ν - ν √(1 - ν²)), with 0 at and past ν = 1
+    expected = np.array([1.0, 2 / np.pi * (np.pi / 3 - 0.5 * np.sqrt(0.75)), 0, 0, 0])
+
+    def test_ideal_values(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            vals = np.asarray(ideal_optical_mtf(self.freqs, self.cutoff))
+        np.testing.assert_allclose(vals, self.expected, rtol=0, atol=1e-15)
+        assert vals[1] == pytest.approx(0.391, abs=5e-4)
+
+    def test_ideal_scalar_above_cutoff(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            val = ideal_optical_mtf(1.5 * self.cutoff, self.cutoff)
+        assert val == 0.0
+
+    def test_builder_above_cutoff(self):
+        mtf_model = MTF_Model_1D.ideal_optics(self.cutoff)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            vals = mtf_model.mtf_value(self.freqs)
+        np.testing.assert_allclose(vals, self.expected, rtol=0, atol=1e-15)
+
+    def test_aberrated_zero_above_cutoff(self):
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            vals = np.asarray(aberrated_optical_mtf(self.freqs, self.cutoff, 0.05))
+        assert np.all(np.isfinite(vals))
+        np.testing.assert_array_equal(vals[2:], 0.0)
+
+    def test_even_in_frequency(self):
+        """A negative frequency gives the same value as its magnitude (it gave
+        1.61 at -0.5 times the cutoff)."""
+        freqs = Quantity([20.0, 50.0, 90.0, 150.0], u_cy_count / u.mm)
+        np.testing.assert_allclose(
+            ideal_optical_mtf(-freqs, self.cutoff),
+            ideal_optical_mtf(freqs, self.cutoff),
+            rtol=1e-15,
+        )
+        np.testing.assert_allclose(
+            aberrated_optical_mtf(-freqs, self.cutoff, 0.05),
+            aberrated_optical_mtf(freqs, self.cutoff, 0.05),
+            rtol=1e-15,
+        )
