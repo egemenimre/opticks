@@ -171,6 +171,9 @@ class TestOptics:
         )
 
         # # verification
+        assert psf.data is not None
+        assert psf_unity_sum.data is not None
+        assert psf_unity_peak.data is not None
         np.testing.assert_allclose(
             [psf.data.sum(), psf.data.max()], [inc_psf.sum(), inc_psf.max()], rtol=1e-9
         )
@@ -278,6 +281,8 @@ class TestOptics:
         psf_poly = optics.compute_psf("poly", res_el * u.um, res, with_units=True)
 
         # verification
+        assert psf_mono.data is not None and psf_mono_prysm.data is not None
+        assert psf_poly.data is not None and psf_poly_prysm.data is not None
         np.testing.assert_allclose(psf_mono.data, psf_mono_prysm.data, rtol=1e-10)
         np.testing.assert_allclose(psf_mono.dx, psf_mono_prysm.dx * u.um, rtol=1e-10)
         np.testing.assert_allclose(psf_poly.data, psf_poly_prysm.data, rtol=1e-10)

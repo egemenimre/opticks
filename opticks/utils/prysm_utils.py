@@ -355,7 +355,7 @@ def richdata_with_units(rich_data: RichData, dx_units: Unit = Unit("mm")) -> Ric
         raise ValueError("Input RichData object already has units.")
 
     # data is a simple ndarray without units
-    data: RichData = copy.deepcopy(rich_data.data)
+    data = copy.deepcopy(rich_data.data)
 
     # inter-sample spacing, mm for PSF and cycles/mm for MTF
     dx = rich_data.dx * dx_units

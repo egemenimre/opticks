@@ -5,11 +5,13 @@
 # Licensed under GNU GPL v3.0. See LICENSE.md for more info.
 
 from pathlib import Path
+from typing import cast
 
 import numpy as np
 import pytest
 from astropy.units import Quantity
 from numpy.testing import assert_allclose
+from prysm._richdata import RichData
 from prysm.coordinates import cart_to_polar, make_xy_grid
 from prysm.geometry import regular_polygon
 from prysm.otf import mtf_from_psf
@@ -176,7 +178,8 @@ class TestMTF:
         coherent_psf = pup_1.focus(efl, Q=2)
 
         psf = coherent_psf.intensity
-        mtf_1 = mtf_from_psf(psf)
+        # mtf_from_psf returns a tuple only with return_more=True
+        mtf_1 = cast(RichData, mtf_from_psf(psf))
 
         fx_1, mtf_2d_x_1 = mtf_1.slices(twosided=False).x
 
@@ -186,7 +189,7 @@ class TestMTF:
         pup_2 = Wavefront.from_amp_and_phase(poly_aperture, opd_2, wvl, dx)
         coherent_psf = pup_2.focus(efl, Q=2)
         psf = coherent_psf.intensity
-        mtf_2 = mtf_from_psf(psf, psf.dx)
+        mtf_2 = cast(RichData, mtf_from_psf(psf, psf.dx))
 
         fx_2, mtf_2d_x_2 = mtf_2.slices(twosided=False).x
 

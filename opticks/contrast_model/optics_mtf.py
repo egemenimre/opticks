@@ -12,6 +12,7 @@ functions that ``MTF_Model_1D`` classmethods in ``mtf.py`` delegate to.
 """
 
 import warnings
+from typing import cast
 
 import numpy as np
 from astropy.units import Quantity
@@ -206,13 +207,14 @@ def _psf_to_mtf(psf: RichData, with_units=False) -> RichData:
         # psf has units, create one without for safety
         psf_copy = RichData(psf.data, psf.dx.to_value(u.um), None)
 
-        mtf = mtf_from_psf(psf_copy)
+        # mtf_from_psf returns a tuple only with return_more=True
+        mtf = cast(RichData, mtf_from_psf(psf_copy))
 
         if psf.wavelength is not None:
             mtf.wavelength = psf.wavelength.to_value(u.um)
     else:
         # psf does not have units, create mtf directly
-        mtf = mtf_from_psf(psf)
+        mtf = cast(RichData, mtf_from_psf(psf))
 
         if psf.wavelength is not None:
             mtf.wavelength = psf.wavelength
