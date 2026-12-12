@@ -56,10 +56,11 @@ from opticks import u
 from opticks.contrast_model.mtf import MTF_Model_1D
 from opticks.contrast_model.detector_mtf import DetectorDiffusionModel
 
-# Silicon absorption coefficient at 850 nm (~NIR)
-alpha = 0.065 / u.um
+# Silicon absorption coefficient at 850 nm (~NIR), Green (2008), as in
+# data/absorption/silicon_300k.txt
+alpha = 0.0534 / u.um
 
-# BSI-2 (sCMOS): field-free depth L_a and depletion depth L_b required
+# BSI-2 (sCMOS): field-free depth L_a and depletion depth W required
 mtf_diffusion = MTF_Model_1D.detector_diffusion(
     model=DetectorDiffusionModel.BSI_2,
     absorption_coeff=alpha,
@@ -74,10 +75,10 @@ For common detector categories, use {py:meth}`.MTF_Model_1D.detector_diffusion_p
 ```python
 from opticks.contrast_model.detector_mtf import DetectorDiffusionPreset
 
-# FSI CCD preset with a custom diffusion length override
+# FSI CCD preset (FSI-2) with a custom diffusion length override
 mtf_diffusion = MTF_Model_1D.detector_diffusion_preset(
-    preset=DetectorDiffusionPreset.FSI_CCD,
-    absorption_coeff=0.21 / u.um,      # red channel (~650 nm)
+    preset=DetectorDiffusionPreset.CONSUMER_CCD,
+    absorption_coeff=0.279 / u.um,     # red channel (~650 nm)
     diffusion_length=3.0 * u.um,       # override preset default
 )
 ```

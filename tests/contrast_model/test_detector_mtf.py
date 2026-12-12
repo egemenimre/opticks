@@ -4,10 +4,13 @@
 #
 # Licensed under GNU GPL v3.0. See LICENSE.md for more info.
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 from astropy.units import Quantity
 from numpy.testing import assert_allclose
+from scipy.linalg import solve_banded
 
 from opticks import u, u_cy_count
 from opticks.contrast_model.detector_mtf import (
@@ -38,7 +41,8 @@ class TestDetectorMTF:
 
     def test_mtf_diffusion_bsi_1(self):
         """Tests the BSI-1 diffusion MTF (dead back surface)."""
-        truth = 0.379991599897892
+        # matches the finite-difference solution of TestBSIDiffusionDepth to 2e-10
+        truth = 0.49681907043726276
 
         mtf_model = MTF_Model_1D.detector_diffusion(
             model=DetectorDiffusionModel.BSI_1,
@@ -52,7 +56,8 @@ class TestDetectorMTF:
 
     def test_mtf_diffusion_bsi_2(self):
         """Tests the BSI-2 diffusion MTF (passivated back surface)."""
-        truth = 0.391074110286271
+        # matches the finite-difference solution of TestBSIDiffusionDepth to 3e-9
+        truth = 0.7949683948558751
 
         mtf_model = MTF_Model_1D.detector_diffusion(
             model=DetectorDiffusionModel.BSI_2,
@@ -205,14 +210,16 @@ class TestDetectorMTF:
 
     def test_mtf_diffusion_range_check(self):
         """Tests that a physically unrealistic parameter set raises ValueError."""
-        # BSI-2 with tiny L_b causes eta0 < 0, making MTF > 1 after normalisation
+        # A negative depletion depth puts the depletion layer's far edge at
+        # L_a + W = 0.001 µm, in front of its near edge at L_a = 17 µm. Then eta0 < 0,
+        # making MTF > 1 after normalisation.
         with pytest.raises(ValueError):
             mtf_model = MTF_Model_1D.detector_diffusion(
                 model=DetectorDiffusionModel.BSI_2,
                 absorption_coeff=0.19 / u.um,
                 diffusion_length=200 * u.um,
                 field_free_depth=17 * u.um,
-                depletion_depth=0.001 * u.um,  # unrealistically small → eta0 < 0
+                depletion_depth=-16.999 * u.um,  # unphysical → eta0 < 0
             )
             mtf_model.mtf_value(100 * u_cy_count / u.mm)
 
@@ -312,3 +319,137 @@ class TestDetectorMTF:
                 crosstalk_xs=0.2,
                 crosstalk_xd=0.1,
             )
+
+
+# --- BSI depletion depth: checks against an independent solution ---
+
+_SILICON_300K = (
+    Path(__file__).resolve().parents[2] / "data" / "absorption" / "silicon_300k.txt"
+)
+
+
+def _silicon_alpha_per_um(wavelength_nm: float) -> float:
+    """Silicon's absorption coefficient in 1/µm at 300 K (Green 2008), from opticks'
+    data file, at one of its tabulated wavelengths."""
+    for line in _SILICON_300K.read_text().splitlines():
+        fields = line.split()
+        if fields and fields[0] == f"{wavelength_nm:g}":
+            return float(fields[1])
+    raise KeyError(wavelength_nm)
+
+
+def _fd_bsi_eta(freq_cy_um, alpha, L_o, L_a, W, dead_surface, n=2000):
+    """BSI collection efficiency from a finite-difference solution, independent of the
+    closed forms.
+
+    The lateral Fourier transform of the diffusion equation leaves, with D = 1,
+    p'' - p / L² = -α exp(-αz) on the field-free layer 0 <= z <= L_a, where
+    L = L_o / sqrt(1 + (2π f L_o)²). The depletion edge collects every carrier,
+    p(L_a) = 0. The illuminated surface is dead, p(0) = 0, or passivated, p'(0) = 0.
+    η is the flux into the depletion edge, -p'(L_a), plus the photons absorbed in the
+    depletion layer itself, from L_a to L_a + W. Second-order differences, with
+    Richardson extrapolation from n and 2n intervals.
+    """
+    L = L_o / np.sqrt(1 + (2 * np.pi * freq_cy_um * L_o) ** 2)
+
+    def flux(m):
+        z = np.linspace(0.0, L_a, m + 1)
+        h = z[1] - z[0]
+        bands = np.zeros((3, m))  # unknowns p_0 .. p_(m-1); p_m = 0
+        bands[0, 1:] = 1 / h**2
+        bands[1, :] = -2 / h**2 - 1 / L**2
+        bands[2, :-1] = 1 / h**2
+        rhs = -alpha * np.exp(-alpha * z[:m])
+        if dead_surface:
+            bands[1, 0], bands[0, 1], rhs[0] = 1.0, 0.0, 0.0
+        else:  # ghost node p_(-1) = p_1
+            bands[0, 1] = 2 / h**2
+        p = np.append(solve_banded((1, 1), bands, rhs), 0.0)
+        return -(3 * p[-1] - 4 * p[-2] + p[-3]) / (2 * h)
+
+    depletion = np.exp(-alpha * L_a) - np.exp(-alpha * (L_a + W))
+    return (4 * flux(2 * n) - flux(n)) / 3 + depletion
+
+
+class TestBSIDiffusionDepth:
+    """BSI-1 and BSI-2 take the depletion depth W, and Crowell and Labuda's L_b, the
+    depth of the depletion layer's far edge, is L_a + W."""
+
+    freqs = np.array([25.0, 50.0, 100.0])  # cy/mm
+
+    @pytest.mark.parametrize(
+        ("model", "dead_surface"),
+        [(DetectorDiffusionModel.BSI_1, True), (DetectorDiffusionModel.BSI_2, False)],
+    )
+    @pytest.mark.parametrize("wavelength_nm", [450, 700, 850])
+    @pytest.mark.parametrize(
+        ("L_o", "L_a", "W"),
+        [
+            (200.0, 17.0, 15.0),  # SCIENTIFIC_CCD's layers
+            (20.0, 5.0, 1.5),  # SCIENTIFIC_CMOS's layers
+            (200.0, 17.0, 0.001),  # a very thin depletion layer
+        ],
+    )
+    def test_matches_finite_difference(
+        self, model, dead_surface, wavelength_nm, L_o, L_a, W
+    ):
+        """The MTF matches the finite-difference solution of the same depth
+        problem."""
+        alpha = _silicon_alpha_per_um(wavelength_nm)
+        mtf_model = MTF_Model_1D.detector_diffusion(
+            model=model,
+            absorption_coeff=alpha / u.um,
+            diffusion_length=L_o * u.um,
+            field_free_depth=L_a * u.um,
+            depletion_depth=W * u.um,
+        )
+        eta0 = _fd_bsi_eta(1e-13, alpha, L_o, L_a, W, dead_surface)
+        expected = [
+            _fd_bsi_eta(f / 1000, alpha, L_o, L_a, W, dead_surface) / eta0
+            for f in self.freqs
+        ]
+
+        assert_allclose(
+            mtf_model.mtf_value(self.freqs * u_cy_count / u.mm),
+            expected,
+            rtol=0,
+            atol=1e-6,
+        )
+
+    def test_scientific_cmos_700nm(self):
+        """SCIENTIFIC_CMOS at 700 nm gives the opticks2 review's 0.85, 0.61 and 0.37
+        at 25, 50 and 100 cy/mm (it gave 0.54, -0.16 and -0.89, and raised)."""
+        mtf_model = MTF_Model_1D.detector_diffusion_preset(
+            preset=DetectorDiffusionPreset.SCIENTIFIC_CMOS,
+            absorption_coeff=_silicon_alpha_per_um(700) / u.um,
+        )
+
+        assert_allclose(
+            mtf_model.mtf_value(self.freqs * u_cy_count / u.mm),
+            [0.85, 0.61, 0.37],
+            rtol=0,
+            atol=0.005,
+        )
+
+    @pytest.mark.parametrize(
+        "preset",
+        [
+            DetectorDiffusionPreset.SCIENTIFIC_CCD,
+            DetectorDiffusionPreset.SCIENTIFIC_CMOS,
+        ],
+    )
+    @pytest.mark.parametrize("wavelength_nm", range(450, 851, 50))
+    def test_presets_across_visible(self, preset, wavelength_nm):
+        """Both BSI presets run from 450 to 850 nm: the MTF starts at 1, stays in
+        [0, 1] and falls with frequency, up to 150 cy/mm."""
+        mtf_model = MTF_Model_1D.detector_diffusion_preset(
+            preset=preset,
+            absorption_coeff=_silicon_alpha_per_um(wavelength_nm) / u.um,
+        )
+        freqs = np.linspace(0.0, 150.0, 301) * u_cy_count / u.mm
+
+        mtf = np.asarray(mtf_model.mtf_value(freqs))
+
+        assert mtf[0] == pytest.approx(1.0, abs=1e-9)
+        assert np.all((mtf >= 0) & (mtf <= 1))
+        assert np.all(np.diff(mtf) <= 0)

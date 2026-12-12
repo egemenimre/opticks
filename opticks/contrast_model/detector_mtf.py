@@ -172,7 +172,12 @@ def _bsi_1_eta(
     L_a: float,
     L_b: float,
 ) -> NDArray[np.float64]:
-    """BSI collection efficiency: dead back surface (S→∞), no reflection."""
+    """BSI collection efficiency: dead back surface (S→∞), no reflection.
+
+    ``L_b`` is Crowell and Labuda's depth of the depletion layer's far edge, measured
+    from the illuminated surface: ``L_a + W``, where ``W`` is the depletion depth. It
+    is not ``W`` itself.
+    """
     k = 2 * np.pi * f
     L = L_o / np.sqrt(1 + k**2 * L_o**2)
     xi = L_a / L
@@ -190,7 +195,12 @@ def _bsi_2_eta(
     L_a: float,
     L_b: float,
 ) -> NDArray[np.float64]:
-    """BSI collection efficiency: passivated back surface (S=0), no reflection."""
+    """BSI collection efficiency: passivated back surface (S=0), no reflection.
+
+    ``L_b`` is Crowell and Labuda's depth of the depletion layer's far edge, measured
+    from the illuminated surface: ``L_a + W``, where ``W`` is the depletion depth. It
+    is not ``W`` itself.
+    """
     k = 2 * np.pi * f
     L = L_o / np.sqrt(1 + k**2 * L_o**2)
     xi = L_a / L
@@ -281,16 +291,20 @@ def detector_diffusion_mtf(
 
     All length parameters are in µm, frequency in cycles/mm (converted internally).
     Returns normalised MTF = η(f) / η(f≈0).
+
+    ``depth`` is the depletion layer's thickness: ``W`` for BSI-1 and BSI-2, ``L_D``
+    for FSI-1 and FSI-2. For BSI-1 and BSI-2, Crowell and Labuda's ``L_b`` is the
+    depth of the depletion layer's far edge, so the dispatcher passes ``L_a + W``.
     """
     f = np.atleast_1d(np.asarray(input_line_freq_cy_mm, dtype=float)) / 1000  # cy/um
     f0 = np.array([1e-13])  # cy/um, approximation for f→0
 
-    if model == DetectorDiffusionModel.BSI_1:
-        eta = _bsi_1_eta(f, alpha, L_o, cast(float, L_a), cast(float, depth))
-        eta0 = _bsi_1_eta(f0, alpha, L_o, cast(float, L_a), cast(float, depth))[0]
-    elif model == DetectorDiffusionModel.BSI_2:
-        eta = _bsi_2_eta(f, alpha, L_o, cast(float, L_a), cast(float, depth))
-        eta0 = _bsi_2_eta(f0, alpha, L_o, cast(float, L_a), cast(float, depth))[0]
+    if model in (DetectorDiffusionModel.BSI_1, DetectorDiffusionModel.BSI_2):
+        # C&L's L_b: from the illuminated surface to the depletion layer's far edge
+        L_b = cast(float, L_a) + cast(float, depth)
+        eta_func = _bsi_1_eta if model == DetectorDiffusionModel.BSI_1 else _bsi_2_eta
+        eta = eta_func(f, alpha, L_o, cast(float, L_a), L_b)
+        eta0 = eta_func(f0, alpha, L_o, cast(float, L_a), L_b)[0]
     elif model == DetectorDiffusionModel.BSI_3:
         eta = _bsi_3_eta(f, alpha, L_o, cast(float, L_a), cast(float, s_over_d))
         eta0 = _bsi_3_eta(f0, alpha, L_o, cast(float, L_a), cast(float, s_over_d))[0]

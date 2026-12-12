@@ -47,7 +47,7 @@ The extent of this effect depends on the detector material and architecture:
 
 The most general analytical diffusion MTF model was derived by Crowell & Labuda[^4] for the silicon diode array camera tube. Their Eq. (5) gives the quantum efficiency as a function of spatial frequency $k$ (here written as $f$ in cycles/length), accounting for surface recombination velocity $S$, back-surface reflectivity $R$, and a finite substrate.
 
-In the C&L geometry, light enters the **field-free region** first (from the illuminated surface at $x = 0$), passes through the field-free region of thickness $L_a$, and is collected at the **depletion region** boundary at $x = L_a$. The substrate back surface is at $x = L_b$, so the depletion region width is $L_b - L_a$.
+In the C&L geometry, light enters the **field-free region** first (from the illuminated surface at $x = 0$), passes through the field-free region of thickness $L_a$, and is collected at the **depletion region** boundary at $x = L_a$. The substrate back surface is at $x = L_b$, so the depletion region width is $W = L_b - L_a$.
 
 The frequency-dependent quantum efficiency $\eta(f)$ is:
 
@@ -72,7 +72,7 @@ The parameters are:
 - $f$ : spatial frequency
 - $\alpha_{abs}(\lambda)$ : photon absorption coefficient of the substrate material (wavelength-dependent)
 - $L_a$ : field-free region thickness (distance from illuminated surface to the depletion region boundary)
-- $L_b$ : total substrate thickness (distance from illuminated surface to the back surface); depletion width is $L_b - L_a$
+- $L_b$ : depth of the depletion region's far edge, from the illuminated surface; the depletion width is $W = L_b - L_a$. opticks takes $W$ (`depletion_depth`), not $L_b$
 - $L_{Diff}$ : minority carrier diffusion length ($L_{Diff} = \sqrt{D\tau}$, where $D$ is the diffusion coefficient and $\tau$ is the carrier lifetime)
 - $S$ : surface recombination velocity at the illuminated surface (cm/s)
 - $D$ : minority carrier diffusion coefficient (cm²/s); note $S/D$ has units of 1/length
@@ -92,7 +92,7 @@ The general C&L equation is simplified for five practically important cases by a
 | **FSI-1** | FSI | Consumer CMOS | Dead far surface, finite $L_a$ | Light enters depletion first; finite field-free bulk | Sony IMX174 |
 | **FSI-2** | FSI | Bulk CCD | Dead far surface, $L_a \to \infty$ | Semi-infinite bulk; equivalent to the Seib[^5] / Fiete[^6] model | Generic FSI CCD |
 
-**BSI geometry** ($L_a$ = field-free depth, $L_b$ = depletion depth): light enters the field-free region first (from the back surface), diffuses to the depletion edge at $x = L_a$, and the depletion layer extends from $L_a$ to $L_b$.
+**BSI geometry** ($L_a$ = field-free depth, $W$ = depletion depth): light enters the field-free region first (from the back surface), diffuses to the depletion edge at $x = L_a$, and the depletion layer extends from $L_a$ to $L_b = L_a + W$. opticks' `depletion_depth` is $W$, and BSI-1 and BSI-2 receive $L_b = L_a + W$.
 
 **FSI geometry** (reversed): light enters the depletion region first ($L_D$ = depletion width), and the field-free bulk of thickness $L_a$ is behind it. The BSI-1 through BSI-3 equations follow directly from C&L Eq. (5); the FSI cases require an independent derivation from the diffusion equation with reversed boundary conditions.
 
@@ -100,11 +100,11 @@ The strong wavelength dependence of $\alpha_{abs}(\lambda)$ is physically signif
 
 ##### Applicability
 
-| Detector type | Model | $L_a$ | $L_b$ / $L_D$ | Example |
+| Detector type | Model | $L_a$ | Depletion depth $W$ / $L_D$ | Example |
 | --- | --- | --- | --- | --- |
 | Sci-CCD (BSI, thinned) | BSI-1 | 15–20 µm | 10–20 µm | e2v CCD47-10 |
 | sCMOS (BSI, thin epi) | BSI-2 | 3–8 µm | 1–2 µm | Gpixel GSENSE400BSI |
-| MCT IR array (BSI) | BSI-3 | 5–15 µm | $L_b \to \infty$ | Teledyne H2RG |
+| MCT IR array (BSI) | BSI-3 | 5–15 µm | $W \to \infty$ | Teledyne H2RG |
 | Consumer CMOS (FSI) | FSI-1 | 3–10 µm | 1–3 µm | Sony IMX174 |
 | Bulk CCD (FSI) | FSI-2 | $L_a \to \infty$ | 1–5 µm | Generic FSI CCD |
 

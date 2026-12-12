@@ -481,8 +481,9 @@ class MTF_Model_1D:
         field_free_depth : Quantity["length"], optional
             Field-free (bulk) region depth L_a. Required for BSI-1/2/3, FSI-1.
         depletion_depth : Quantity["length"], optional
-            Depletion region depth L_b (BSI) or L_D (FSI). Required for
-            BSI-1, BSI-2, FSI-1, FSI-2.
+            Depletion layer thickness: W (BSI) or L_D (FSI). Required for BSI-1,
+            BSI-2, FSI-1, FSI-2. For BSI-1 and BSI-2, Crowell and Labuda's L_b, the
+            depth of the depletion layer's far edge, is L_a + W.
         surface_recomb_velocity : Quantity["speed"], optional
             Surface recombination velocity S. Required for BSI-3 only.
         diffusion_coeff : Quantity, optional
@@ -570,7 +571,7 @@ class MTF_Model_1D:
         field_free_depth : Quantity["length"], optional
             Override for the preset field-free depth L_a
         depletion_depth : Quantity["length"], optional
-            Override for the preset depletion/substrate depth
+            Override for the preset depletion layer thickness, W (BSI) or L_D (FSI)
         surface_recomb_velocity : Quantity["speed"], optional
             Override for the preset surface recombination velocity (BSI-3 only)
         diffusion_coeff : Quantity, optional
