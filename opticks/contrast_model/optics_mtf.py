@@ -11,6 +11,8 @@ Mirrors the pattern of ``detector_mtf.py`` — houses the backend
 functions that ``MTF_Model_1D`` classmethods in ``mtf.py`` delegate to.
 """
 
+import warnings
+
 import numpy as np
 from astropy.units import Quantity
 from numpy.typing import NDArray
@@ -20,6 +22,10 @@ from prysm.otf import mtf_from_psf
 from opticks import u, u_cy_count
 from opticks.contrast_model.mtf_utils import strip_freq_unit
 from opticks.utils.prysm_utils import richdata_with_units
+
+# Shannon's reference W_rms (waves) in the aberration transfer factor; above it, the
+# factor goes negative around half the cutoff frequency
+_ATF_W_RMS_LIMIT = 0.18
 
 # ---------------------------------------------------------------------------
 # Backend helpers (moved from mtf.py)
@@ -79,7 +85,9 @@ def aberrated_optical_mtf(
     Assumes an empirical aberration model for the overall
     RMS Wavefront Error.
 
-    Returns the MTF value (usually between 0 and 1, though can be negative).
+    Returns the MTF value, between 0 and 1 for `w_rms` up to 0.18 waves. Above that,
+    the aberration transfer factor goes negative around half the cutoff frequency,
+    and a `UserWarning` is raised; the values are returned as computed.
 
     Parameters
     ----------
@@ -93,7 +101,7 @@ def aberrated_optical_mtf(
     Returns
     -------
     float | NDArray[np.float64]
-        MTF value (usually between 0 and 1, though can be negative).
+        MTF value, between 0 and 1 for `w_rms` up to 0.18 waves
     """
 
     # ideal mtf
@@ -124,7 +132,13 @@ def _aberration_transfer_factor(
     or how much the actual wavefront deviates from the ideal wavefront.
     The unit of this deviation is the multiple wavelengths (such as 0.15 x lambda).
 
-    Returns the ATF value (usually between 0 and 1, though can be negative).
+    The model is empirical and meant for small errors: Shannon (1997, Sect. 4.4.2,
+    p. 324) notes that the RMS wavefront error alone sets the MTF up to about 0.1 or
+    0.2 waves. The factor is his Eq. 4.47 (p. 325). Above 0.18 waves it goes negative
+    around half the cutoff frequency; Shannon ignores the negative MTF values. Here
+    they are returned as computed, with a `UserWarning`.
+
+    Returns the ATF value, between 0 and 1 for `w_rms` up to 0.18 waves.
 
     Parameters
     ----------
@@ -138,7 +152,7 @@ def _aberration_transfer_factor(
     Returns
     -------
     float | NDArray[np.float64]
-        ATF value (<1)
+        ATF value (<= 1), negative around half the cutoff above 0.18 waves
     """
 
     # normalised optical frequency; strip_freq_unit refuses astropy's u.cy (2π rad)
@@ -148,8 +162,19 @@ def _aberration_transfer_factor(
         / strip_freq_unit(spatial_cutoff_freq, u.mm)
     )
 
+    # past Shannon's 0.18 waves the factor goes negative around ν = 0.5
+    w_rms_max = np.max(w_rms)
+    if w_rms_max > _ATF_W_RMS_LIMIT:
+        warnings.warn(
+            f"W_rms of {w_rms_max:.3g} waves is above 0.18 waves, past the range of "
+            "Shannon's empirical aberration transfer factor: it goes negative around "
+            "half the cutoff frequency, so the aberrated MTF there is not meaningful.",
+            UserWarning,
+            stacklevel=2,
+        )
+
     # compute ATF
-    mtf_value = 1 - ((w_rms / 0.18) ** 2 * (1 - 4 * (nu - 0.5) ** 2))
+    mtf_value = 1 - ((w_rms / _ATF_W_RMS_LIMIT) ** 2 * (1 - 4 * (nu - 0.5) ** 2))
 
     # force return float
     return _force_return_float(mtf_value)

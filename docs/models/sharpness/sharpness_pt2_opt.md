@@ -44,6 +44,8 @@ $$\text{MTF}_\text{aberr opt}(f) = \text{MTF}_\text{ideal opt}(f) \times \text{A
 
 Multiplying the ATF value with the ideal optical MTF, we can reach a more realistic MTF with the aberrations. As the $W_{RMS}$ value increases, the ATF value decreases and the resulting MTF also decreases, corresponding to a degradation in image quality.
 
+The ATF is empirical and meant for small errors: Shannon notes that the RMS wavefront error alone sets the MTF up to about 0.1 or 0.2 waves[^2]. Above $W_{RMS} = 0.18$ the ATF goes negative around $\nu = 0.5$. Shannon ignores the negative MTF values; opticks returns them as computed and gives a warning.
+
 A $W_{RMS} = 1/14$ is likely a good starting point to model manufacturing errors [^3]. Some [sample fabrication tolerances are given here](https://www.telescope-optics.net/fabrication.htm). For example, surface roughness for Commercial Optics can be a single wavelength (Peak-to-Valley), whereas for Precision Optics it could be about quarter of a wavelength and for High Precision Optics it could be as low as 5% of a wavelength. Satellite imagers would also be as high as 5% of a wavelength.
 
 ### Field Dependence of the Optical MTF

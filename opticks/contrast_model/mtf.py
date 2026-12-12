@@ -187,6 +187,10 @@ class MTF_Model_1D:
         The unit of this deviation is the multiple wavelengths
         (such as 0.15 x lambda).
 
+        The model is meant for small errors. Above 0.18 waves the factor goes
+        negative around half the cutoff frequency, and evaluating the model raises a
+        `UserWarning`.
+
         Parameters
         ----------
         spatial_cutoff_freq : Quantity

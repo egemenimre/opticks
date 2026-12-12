@@ -373,3 +373,44 @@ class TestIdealOpticsCutoff:
             aberrated_optical_mtf(freqs, self.cutoff, 0.05),
             rtol=1e-15,
         )
+
+
+class TestAberrationFactorRange:
+    """Shannon's aberration transfer factor warns past 0.18 waves RMS."""
+
+    cutoff = Quantity(100.0, u_cy_count / u.mm)
+    freqs = Quantity(np.linspace(0.0, 100.0, 11), u_cy_count / u.mm)
+
+    def test_warns_above_limit(self):
+        """0.19 waves warns, and the values are returned as computed."""
+        with pytest.warns(UserWarning, match="above 0.18 waves"):
+            mtf = np.asarray(aberrated_optical_mtf(self.freqs, self.cutoff, 0.19))
+
+        # at half the cutoff the factor is 1 - (0.19 / 0.18)², below 0
+        ideal_half = ideal_optical_mtf(Quantity(50.0, u_cy_count / u.mm), self.cutoff)
+        assert mtf[5] == pytest.approx(ideal_half * (1 - (0.19 / 0.18) ** 2), 1e-12)
+        assert mtf[5] < 0
+
+    @pytest.mark.parametrize("w_rms", [0.0, 0.05, 0.15, 0.18])
+    def test_silent_up_to_limit(self, w_rms):
+        """Up to 0.18 waves no warning, and the MTF stays in [0, 1]."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            mtf = np.asarray(aberrated_optical_mtf(self.freqs, self.cutoff, w_rms))
+
+        assert np.all((mtf >= 0) & (mtf <= 1))
+
+    def test_array_warns_on_any(self):
+        """An array of W_rms warns if any value is above 0.18 waves."""
+        freq = Quantity(50.0, u_cy_count / u.mm)
+        with pytest.warns(UserWarning, match="W_rms of 0.2 waves"):
+            aberrated_optical_mtf(freq, self.cutoff, np.array([0.05, 0.2]))
+
+    def test_builder_warns_on_evaluation(self):
+        """The builder stays silent; evaluating its model warns."""
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            model = MTF_Model_1D.emp_model_aberrated_optics(self.cutoff, 0.19)
+
+        with pytest.warns(UserWarning, match="above 0.18 waves"):
+            model.mtf_value(self.freqs)
