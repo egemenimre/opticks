@@ -268,14 +268,15 @@ from opticks.contrast_model.aerosol_mtf import aerosol_mtf_from_model
 
 # 1. Conditions + geometry from presets — the common path
 atm  = AtmosphericModel.from_conditions(AtmosphericConditions.HAZY)
-geom = AtmosphericGeometryPreset.SATELLITE_LEO_HIRES.geometry
+geom = AtmosphericGeometryPreset.SATELLITE_LEO_HIRES.geometry  # looks down from 500 km
 
 mtf_turb = turbulence_mtf_from_model(
     atm, geom,
     wavelength=550 * u.nm,
     focal_length=optics.focal_length,
     aperture_diameter=optics.aperture_diameter,
-    zenith_angle=20 * u.deg,        # override default zenith
+    zenith_angle=20 * u.deg,        # override default zenith (off-nadir here)
+    max_altitude=694 * u.km,        # override the preset's orbit
 )
 mtf_aer = aerosol_mtf_from_model(
     atm, geom,
@@ -287,21 +288,26 @@ mtf_aer = aerosol_mtf_from_model(
 mtf_system = MTF_Model_1D.combined(mtf_optics, mtf_detector, mtf_turb, mtf_aer)
 ```
 
-For a **custom path** that does not match a preset (drone at 200 m looking at a target at 7 km altitude, $\zeta = 55°$, frozen atmosphere):
+For a **custom path** that does not match a preset, say which end the camera is at with `view`. A drone at 2 km looking down at a target $78°$ off nadir, frozen atmosphere:
 
 ```python
-custom_geom = AtmosphericGeometry.slant(
-    max_altitude=7 * u.km,
-    zenith_angle=55 * u.deg,
+from opticks.contrast_model.atmospheric_model import ViewDirection
+
+drone_geom = AtmosphericGeometry.slant(
+    max_altitude=2 * u.km,          # the camera's height, looking down
+    zenith_angle=78 * u.deg,        # from the nadir
     exposure=ExposureType.SHORT,
+    view=ViewDirection.DOWN,
 )
 mtf_turb = turbulence_mtf_from_model(
-    atm, custom_geom,
+    atm, drone_geom,
     wavelength=550 * u.nm,
     focal_length=optics.focal_length,
     aperture_diameter=optics.aperture_diameter,
 )
 ```
+
+A ground camera looking up at a balloon at 7 km, $55°$ from the zenith, keeps the default `view=ViewDirection.UP`, with `max_altitude=7 * u.km` the balloon's height.
 
 For **custom conditions** (measured visibility, a non-standard Ångström exponent), construct the model directly or via the visibility helper:
 
@@ -319,14 +325,14 @@ custom_atm = AtmosphericModel.from_visibility(
 
 The builder functions compute $r_0$ and $\tau_\text{sc}$ from the conditions and the geometry at use-time:
 
-- **Turbulence ($r_0$).**
-  - `HORIZONTAL` geometry → uses `cn2_ground` from conditions over `path_length` via {py:func}`.r0_from_horizontal_path`.
-  - `SLANT` geometry → uses HV profile with `cn2_ground` as the ground-A parameter and `hv_wind` as the upper-altitude wind, integrated to `max_altitude` (or ∞ for the full column) via {py:func}`.r0_from_hv_profile`. Off-zenith pointing is handled by the $\sec(\zeta)$ factor automatically.
+- **Turbulence ($r_0$).** The turbulence is weighted by the spherical wave from the object, so a layer counts most near the camera and least near the object; see [the viewing direction](sharpness_pt4.md#where-the-turbulence-sits-the-viewing-direction).
+  - `HORIZONTAL` geometry → uses `cn2_ground` from conditions over `path_length` via {py:func}`.r0_from_horizontal_path`, with the spherical wave (1.80 times the plane-wave $r_0$).
+  - `SLANT` geometry → uses HV profile with `cn2_ground` as the ground-A parameter and `hv_wind` as the upper-altitude wind via {py:func}`.r0_from_hv_profile`. `view=UP` integrates to `max_altitude`, the object's height, or over the full column for a star (`max_altitude=None`, a plane wave); `view=DOWN` integrates up to the camera at `max_altitude`, where turbulence near the ground counts little. Off-zenith pointing is handled by the $\sec(\zeta)$ factor automatically.
 - **Aerosol ($\tau_\text{sc}$).** The reference column $\tau_\text{sc}@550$ nm from conditions is scaled by:
   - Wavelength: $(550 / \lambda)^q$ with $q$ = `angstrom_exponent`.
-  - Path: $L / H_\text{aer}$ for horizontal; $\sec(\zeta) \cdot (1 - \exp(-H_\text{ac}/H_\text{aer}))$ for slant geometries (with `max_altitude` = $H_\text{ac}$, the target altitude).
+  - Path: $L / H_\text{aer}$ for horizontal; $\sec(\zeta) \cdot (1 - \exp(-H_\text{ac}/H_\text{aer}))$ for slant geometries (with `max_altitude` = $H_\text{ac}$, the top of the path: the object's height looking up, the camera's looking down). The aerosol does not depend on the viewing direction in `opticks`.
 
-The `**overrides` accepted by both builders (`path_length`, `max_altitude`, `zenith_angle`, `tilt_correction`) let the caller tweak a single field of the geometry without constructing a new dataclass.
+The keyword overrides accepted by the builders (`path_length`, `max_altitude`, `zenith_angle`, and for turbulence `exposure` and `tilt_correction`) let the caller tweak a single field of the geometry without constructing a new dataclass.
 
 ```{note}
 {py:class}`.AtmosphericModel` has **no MTF methods** — it is a pure physical-state dataclass. The MTF builders are free-standing functions in the `turbulence_mtf` and `aerosol_mtf` modules. This is deliberate: `AtmosphericModel` will be reused by the future radiometric tier (atmospheric transmission, path radiance) without dragging in MTF semantics. Both tiers will share the same conditions description and presets.

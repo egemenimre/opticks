@@ -11,12 +11,19 @@ atmospheric radiometric tier.
 - ``AtmosphericModel`` dataclass + ``AtmosphericConditions`` preset enum:
   what the atmosphere is doing (turbulence strength, aerosol load).
 - ``AtmosphericGeometry`` dataclass + ``AtmosphericGeometryPreset`` enum:
-  where the path goes (horizontal vs slant, length / max altitude,
-  default zenith, default exposure).
+  where the path goes (horizontal vs slant, length / max altitude, viewing
+  direction, default zenith, default exposure).
 
-The MTF builders (``turbulence_mtf``, ``aerosol_mtf``, ``combined_mtf``)
-delegate to the backend functions in ``turbulence_mtf.py`` and
-``aerosol_mtf.py`` via the ``MTF_Model_1D`` static methods in ``mtf.py``.
+The turbulence is weighted by the spherical wave from the object: a layer counts
+most near the camera and least near the object. A camera on the ground looking up
+at a star sees the full column; a satellite looking down sees little, since the
+turbulence sits far from its lens. On a slant path, ``ViewDirection`` says which end
+the camera is at. On a horizontal path, the object is at the end of the path.
+
+The MTF builders, ``turbulence_mtf_from_model`` (in ``turbulence_mtf.py``) and
+``aerosol_mtf_from_model`` (in ``aerosol_mtf.py``), take a model and a geometry and
+call the ``MTF_Model_1D`` static methods in ``mtf.py``, which wrap the backend
+functions. ``MTF_Model_1D.combined`` multiplies the results.
 
 Long-exposure vs short-exposure (practical guidance)
 ----------------------------------------------------
@@ -40,7 +47,8 @@ captures tilt-drift-during-T_total as blur — don't add a separate
 
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Optional
+from itertools import pairwise
+from typing import Callable, Optional
 
 import numpy as np
 from astropy.units import Quantity
@@ -58,6 +66,25 @@ class PathType(Enum):
 
     HORIZONTAL = "horizontal"
     SLANT = "slant"
+
+    def __str__(self):
+        return self.value
+
+
+class ViewDirection(Enum):
+    """Which end of a slant path the camera is at.
+
+    - ``UP`` — the camera is at the bottom of the path, looking up: a ground
+      telescope at a star, a ground camera at an aircraft or a satellite. The path's
+      ``max_altitude`` is the object's height, with ``None`` for an object at
+      infinity.
+    - ``DOWN`` — the camera is at the top of the path, looking down at the ground: a
+      satellite, an aircraft or a drone. The path's ``max_altitude`` is the camera's
+      height, and is required.
+    """
+
+    UP = "up"
+    DOWN = "down"
 
     def __str__(self):
         return self.value
@@ -95,12 +122,19 @@ class AtmosphericGeometry:
     """Atmospheric path geometry.
 
     Stores where the path goes (horizontal vs slant, length / max altitude,
-    default zenith, default exposure regime). Construction options:
+    viewing direction, default zenith, default exposure regime). Construction
+    options:
 
     - direct: ``AtmosphericGeometry(path_type=…, …)``
     - sugar:  ``AtmosphericGeometry.horizontal(path_length=…)``
-              ``AtmosphericGeometry.slant(max_altitude=…, zenith_angle=…)``
+              ``AtmosphericGeometry.slant(max_altitude=…, zenith_angle=…, view=…)``
     - preset: ``AtmosphericGeometryPreset.SATELLITE_LEO_HIRES.geometry``
+
+    On a ``SLANT`` path, ``max_altitude`` is the top of the path and ``view`` says
+    which end the camera is at (see ``ViewDirection``). Looking up, ``max_altitude``
+    is the object's height, with ``None`` for an object at infinity. Looking down,
+    it is the camera's height, and is required. ``view`` applies to ``SLANT`` paths
+    only; a ``HORIZONTAL`` path keeps the default.
 
     The ``default_exposure`` field follows the practical short/long
     rule: SHORT for snapshot scenarios where integration time is sub-ms
@@ -113,25 +147,40 @@ class AtmosphericGeometry:
     max_altitude: Optional[Quantity] = None
     default_zenith_angle: Quantity = field(default_factory=lambda: 0.0 * u.deg)
     default_exposure: ExposureType = ExposureType.LONG
+    view: ViewDirection = ViewDirection.UP
 
     def __post_init__(self) -> None:
+        if not isinstance(self.view, ViewDirection):
+            raise ValueError(f"view must be a ViewDirection, got {self.view!r}.")
         if self.path_type is PathType.HORIZONTAL:
-            if self.path_length is None:
-                raise ValueError("HORIZONTAL geometry requires path_length.")
-            if not (self.path_length > 0):
-                raise ValueError("path_length must be > 0.")
-            if self.max_altitude is not None:
-                raise ValueError("HORIZONTAL geometry must not set max_altitude.")
+            self._check_horizontal()
         elif self.path_type is PathType.SLANT:
-            if self.path_length is not None:
-                raise ValueError(
-                    "SLANT geometry must not set path_length "
-                    "(use max_altitude instead)."
-                )
-            if self.max_altitude is not None and not (self.max_altitude > 0):
-                raise ValueError("max_altitude must be > 0 if supplied.")
+            self._check_slant()
         else:
             raise ValueError(f"Unknown path_type: {self.path_type}")
+
+    def _check_horizontal(self) -> None:
+        if self.path_length is None:
+            raise ValueError("HORIZONTAL geometry requires path_length.")
+        if not (self.path_length > 0):
+            raise ValueError("path_length must be > 0.")
+        if self.max_altitude is not None:
+            raise ValueError("HORIZONTAL geometry must not set max_altitude.")
+        if self.view is not ViewDirection.UP:
+            raise ValueError(
+                "view applies to SLANT geometry only; HORIZONTAL geometry "
+                "keeps the default."
+            )
+
+    def _check_slant(self) -> None:
+        if self.path_length is not None:
+            raise ValueError(
+                "SLANT geometry must not set path_length (use max_altitude instead)."
+            )
+        if self.max_altitude is not None and not (self.max_altitude > 0):
+            raise ValueError("max_altitude must be > 0 if supplied.")
+        if self.view is ViewDirection.DOWN and self.max_altitude is None:
+            raise ValueError("Looking DOWN requires max_altitude, the camera's height.")
 
     @classmethod
     def horizontal(
@@ -154,18 +203,26 @@ class AtmosphericGeometry:
         max_altitude: Optional[Quantity] = None,
         zenith_angle: Quantity = 0.0 * u.deg,
         exposure: ExposureType = ExposureType.LONG,
+        view: ViewDirection = ViewDirection.UP,
     ) -> "AtmosphericGeometry":
-        """Slant-path geometry (telescope, satellite, ground-to-aircraft).
+        """Slant-path geometry (telescope, satellite, ground-to-aircraft, drone).
 
-        ``max_altitude=None`` → integrate Cn² to ∞ (full column, telescope
-        / satellite). Set to a finite altitude for ground-to-aircraft
-        (integrate only up to the target).
+        - ``view=UP`` (default), camera on the ground: ``max_altitude`` is the
+          object's height. ``None`` is an object at infinity, a star (full column,
+          plane wave). A finite altitude is a ground camera looking at an aircraft
+          or a satellite.
+        - ``view=DOWN``, camera at the top: ``max_altitude`` is the camera's height,
+          and is required (satellite, aircraft or drone looking at the ground).
+
+        ``zenith_angle`` is the path's angle from the vertical: from the zenith
+        looking up, from the nadir looking down.
         """
         return cls(
             path_type=PathType.SLANT,
             max_altitude=max_altitude,
             default_zenith_angle=zenith_angle,
             default_exposure=exposure,
+            view=view,
         )
 
 
@@ -175,6 +232,10 @@ class AtmosphericGeometryPreset(Enum):
     Each preset is `(label, geometry)`. The default exposure on each entry
     encodes the typical integration regime for that scenario — see the
     module docstring for the practical short/long rule.
+
+    The ``GND_TO_*`` presets are a ground camera looking up at an aircraft at
+    ``max_altitude``. The ``SATELLITE_*`` presets look down from a nominal 500 km;
+    pass ``max_altitude`` to the builders for another orbit.
     """
 
     LAB_TABLETOP = (
@@ -222,13 +283,19 @@ class AtmosphericGeometryPreset(Enum):
     SATELLITE_LEO_HIRES = (
         "satellite_leo_hires",
         AtmosphericGeometry.slant(
-            max_altitude=None, zenith_angle=0 * u.deg, exposure=ExposureType.SHORT
+            max_altitude=500 * u.km,
+            zenith_angle=0 * u.deg,
+            exposure=ExposureType.SHORT,
+            view=ViewDirection.DOWN,
         ),
     )
     SATELLITE_LEO_LORES = (
         "satellite_leo_lores",
         AtmosphericGeometry.slant(
-            max_altitude=None, zenith_angle=0 * u.deg, exposure=ExposureType.LONG
+            max_altitude=500 * u.km,
+            zenith_angle=0 * u.deg,
+            exposure=ExposureType.LONG,
+            view=ViewDirection.DOWN,
         ),
     )
 
@@ -269,11 +336,21 @@ def r0_from_seeing(seeing: Quantity, wavelength: Quantity) -> Quantity:
 
 
 def r0_from_horizontal_path(
-    cn2: Quantity, path_length: Quantity, wavelength: Quantity
+    cn2: Quantity,
+    path_length: Quantity,
+    wavelength: Quantity,
+    spherical_wave: bool = True,
 ) -> Quantity:
-    """Fried parameter for a uniform horizontal path.
+    """Fried parameter at the camera, for a uniform horizontal path.
 
-    ``r0 = [0.423 · (2π/λ)² · Cn² · L]^(-3/5)``
+    ``r0 = [0.423 · f · (2π/λ)² · Cn² · L]^(-3/5)``
+
+    A scene point at the end of the path sends a spherical wave, so the turbulence
+    is weighted by ``(s/L)^(5/3)``, with ``s`` the distance from the object, as on a
+    slant path (see ``r0_from_hv_profile``). With an even Cn², the weight integrates
+    to ``f = 3/8``, and r0 is ``(3/8)^(-3/5) ≈ 1.80`` times the plane-wave value.
+    ``spherical_wave=False`` gives the plane wave, ``f = 1``: an object at infinity,
+    such as a collimated beam.
 
     Parameters
     ----------
@@ -283,6 +360,9 @@ def r0_from_horizontal_path(
         Path length (length).
     wavelength : Quantity
         Wavelength (length).
+    spherical_wave : bool
+        ``True`` (default) for an object at the end of the path, ``False`` for an
+        object at infinity.
 
     Returns
     -------
@@ -294,7 +374,8 @@ def r0_from_horizontal_path(
     if not (path_length > 0):
         raise ValueError("path_length must be > 0.")
 
-    arg = 0.423 * (2 * np.pi / wavelength) ** 2 * cn2 * path_length  # type: ignore[operator]
+    weight = 3.0 / 8.0 if spherical_wave else 1.0
+    arg = 0.423 * weight * (2 * np.pi / wavelength) ** 2 * cn2 * path_length  # type: ignore[operator]
     return (arg.decompose() ** (-3.0 / 5.0)).to(u.m)  # type: ignore[operator]
 
 
@@ -312,24 +393,67 @@ def _hv_cn2_at_height(h_m: float, hv_a: float, hv_v: float) -> float:
     )
 
 
+# Break points for the HV integral, in metres: around the ground term's 100 m scale
+# height, the 1.5 km term, and the tropopause term, which peaks at 10 km. HV is below
+# 1e-29 of its ground value at the 100 km top, so the column ends there.
+_HV_BREAKS_M = (0.0, 20.0, 100.0, 300.0, 1e3, 3e3, 1e4, 2e4, 4e4, 1e5)
+_HV_TOP_M = _HV_BREAKS_M[-1]
+
+
+def _hv_weighted_integral(
+    hv_a: float, hv_v: float, h_top_m: float, weight: Optional[Callable] = None
+) -> float:
+    """∫₀^h_top Cn²(h)·w(h) dh for the HV profile, in m^(1/3) (raw floats, SI).
+
+    Taken in segments between the ``_HV_BREAKS_M`` break points, with an absolute
+    tolerance of zero: the integrand is of order 1e-14, far below ``quad``'s default
+    absolute tolerance, which would otherwise end the integration too early.
+    ``weight=None`` is a weight of 1.
+    """
+
+    def integrand(h_m: float) -> float:
+        cn2 = _hv_cn2_at_height(h_m, hv_a, hv_v)
+        return cn2 if weight is None else cn2 * weight(h_m)
+
+    h_top_m = min(h_top_m, _HV_TOP_M)
+    edges = [0.0] + [b for b in _HV_BREAKS_M if 0.0 < b < h_top_m] + [h_top_m]
+    return sum(
+        quad(integrand, lo, hi, epsabs=0.0, epsrel=1e-10, limit=200)[0]
+        for lo, hi in pairwise(edges)
+    )
+
+
 def r0_from_hv_profile(
     zenith_angle: Quantity,
     hv_a: Quantity,
     hv_v: Quantity,
     wavelength: Quantity,
     max_altitude: Optional[Quantity] = None,
+    view: ViewDirection = ViewDirection.UP,
 ) -> Quantity:
-    """Fried parameter from a Hufnagel-Valley Cn² profile.
+    """Fried parameter at the camera, from a Hufnagel-Valley Cn² profile.
 
-    ``r0 = [0.423 · (2π/λ)² · sec(ζ) · ∫₀^Hmax Cn²(h) dh]^(-3/5)``
+    ``r0 = [0.423 · (2π/λ)² · sec(ζ) · ∫₀^H Cn²(h)·w(h) dh]^(-3/5)``
 
-    The ``sec(ζ)`` factor delivers off-vertical scaling
-    ``r0(ζ) = r0(0) · (cos ζ)^(3/5)`` automatically.
+    The weight ``w(h)`` follows the spherical wave from the object, so a layer
+    counts most near the camera and least near the object (Beland, IR/EO Handbook
+    vol. 2, Eqs. 2.136-2.138; Kopeika, *A System Engineering Approach to Imaging*,
+    16.4). With ``H = max_altitude``, on a flat Earth:
+
+    - looking up at an object at infinity (``max_altitude=None``, a star):
+      ``w = 1``, the plane wave over the full column;
+    - looking up from the ground at an object at ``H``: ``w = ((H − h)/H)^(5/3)``;
+    - looking down from a camera at ``H`` at the ground: ``w = (h/H)^(5/3)``.
+
+    The integral stops at 100 km, above which HV is negligible; a camera or object
+    above 100 km enters through ``H`` in the weight only. The ``sec(ζ)`` factor
+    gives the off-vertical scaling ``r0(ζ) = r0(0) · (cos ζ)^(3/5)``.
 
     Parameters
     ----------
     zenith_angle : Quantity
-        Angle from vertical (0 = zenith / nadir). Must be < 80°.
+        The path's angle from the vertical (from the zenith looking up, from the
+        nadir looking down). Must be < 80°.
     hv_a : Quantity
         Ground-level Cn² (HV ``A`` parameter, m^(-2/3)).
     hv_v : Quantity
@@ -337,8 +461,11 @@ def r0_from_hv_profile(
     wavelength : Quantity
         Wavelength (length).
     max_altitude : Quantity or None
-        Upper integration limit. ``None`` → integrate to ∞ (full column).
-        Set to a finite altitude (e.g. 10 km) for ground-to-aircraft.
+        The top of the path. Looking up, the object's height, with ``None`` for an
+        object at infinity (full column). Looking down, the camera's height,
+        required.
+    view : ViewDirection
+        Which end of the path the camera is at; ``UP`` by default.
 
     Returns
     -------
@@ -351,15 +478,29 @@ def r0_from_hv_profile(
         raise ValueError("hv_a must be > 0.")
     if not (hv_v > 0):
         raise ValueError("hv_v must be > 0.")
+    if not isinstance(view, ViewDirection):
+        raise ValueError(f"view must be a ViewDirection, got {view!r}.")
 
     if max_altitude is not None and not (max_altitude > 0):
         raise ValueError("max_altitude must be > 0.")
+    if view is ViewDirection.DOWN and max_altitude is None:
+        raise ValueError("Looking DOWN requires max_altitude, the camera's height.")
 
-    a = hv_a.to_value(u.m ** (-2 / 3))
-    v = hv_v.to_value(u.m / u.s)
-    h_max_m = np.inf if max_altitude is None else max_altitude.to_value(u.m)
+    a = float(hv_a.to_value(u.m ** (-2 / 3)))  # type: ignore[arg-type]
+    v = float(hv_v.to_value(u.m / u.s))  # type: ignore[arg-type]
 
-    integral_val, _ = quad(_hv_cn2_at_height, 0.0, h_max_m, args=(a, v), limit=200)
+    if max_altitude is None:
+        # Object at infinity: plane wave over the full column.
+        integral_val = _hv_weighted_integral(a, v, _HV_TOP_M)
+    else:
+        h_m = float(max_altitude.to_value(u.m))  # type: ignore[arg-type]
+
+        def weight(h: float) -> float:
+            # Distance from the object, as a fraction of the path, to the 5/3.
+            s = (h_m - h) if view is ViewDirection.UP else h
+            return (s / h_m) ** (5.0 / 3.0)
+
+        integral_val = _hv_weighted_integral(a, v, h_m, weight)
     integral = integral_val * u.m ** (1 / 3)
 
     arg = (
@@ -434,7 +575,7 @@ class AtmosphericModel:
     cn2_ground: Quantity  # m^(-2/3)
     hv_wind: Quantity  # m/s
     tau_sc_at_550nm: float  # zenith reference column
-    nu_c: Quantity  # cycles/rad
+    nu_c: Quantity  # cycles/rad, Kopeika's practical cutoff f*; see aerosol_kopeika_mtf
     aerosol_scale_height: Quantity = field(default_factory=lambda: 1.5 * u.km)
     angstrom_exponent: float = 1.3
     single_scatter_albedo: float = 0.95
@@ -490,7 +631,14 @@ class AtmosphericModel:
         max_altitude: Optional[Quantity] = None,
         zenith_angle: Optional[Quantity] = None,
     ) -> Quantity:
-        """Resolve r0 at the requested wavelength and geometry."""
+        """Resolve r0 at the camera, at the requested wavelength and geometry.
+
+        On a ``HORIZONTAL`` path, the object is at the end of the path and sends a
+        spherical wave (see ``r0_from_horizontal_path``); ``path_length`` overrides
+        the geometry's. On a ``SLANT`` path, the geometry's ``view`` sets the
+        weighting along the path (see ``r0_from_hv_profile``); ``max_altitude`` and
+        ``zenith_angle`` override the geometry's values.
+        """
         if geometry.path_type is PathType.HORIZONTAL:
             if max_altitude is not None or zenith_angle is not None:
                 raise ValueError(
@@ -516,6 +664,7 @@ class AtmosphericModel:
             hv_v=self.hv_wind,
             wavelength=wavelength,
             max_altitude=h_max,
+            view=geometry.view,
         )
 
     def tau_sc(

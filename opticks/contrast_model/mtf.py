@@ -17,7 +17,10 @@ from numpy.typing import NDArray
 from prysm._richdata import RichData
 
 from opticks import u, u_cy_count
-from opticks.contrast_model.aerosol_mtf import aerosol_kopeika_mtf
+from opticks.contrast_model.aerosol_mtf import (
+    aerosol_kopeika_mtf,
+    validate_aerosol_params,
+)
 from opticks.contrast_model.detector_mtf import (
     detector_crosstalk_mtf_1d,
     detector_cte_mtf,
@@ -802,7 +805,8 @@ class MTF_Model_1D:
         """Short-exposure (tilt-removed) Kolmogorov turbulence MTF.
 
         ``MTF(f) = exp{-3.44 · x^(5/3) · [1 - α · (λ·f·F/D)^(1/3)]}``
-        with ``x = λ·f·F/r0``.
+        with ``x = λ·f·F/r0``, below the optics cutoff ``λ·f·F/D = 1``, and 0 at
+        and above it (see ``short_exposure_turbulence_mtf``).
 
         Use when ``T ≲ τ₀``. See the ``atmospheric_mtf`` module docstring
         for wavelength-dependent τ₀ guidance.
@@ -851,12 +855,17 @@ class MTF_Model_1D:
         cutoff_freq: Quantity,
         focal_length: Quantity,
     ) -> "MTF_Model_1D":
-        """Kopeika aerosol scattering MTF (classical piecewise form).
+        """Kopeika's practical, instrumentation-based aerosol MTF (piecewise form).
 
         ``MTF(f) = exp[-τ_sc · (ν/ν_c)²]`` for ``ν ≤ ν_c``
         ``MTF(f) = exp[-τ_sc]``             for ``ν > ν_c``
 
-        where ``ν = f · F`` is the angular frequency in cycles/rad.
+        where ``ν = f · F`` is the angular frequency in cycles/rad (Kopeika, Eq.
+        17.2.1). ``ν_c`` is his practical cutoff ``f*``, set by the instrument's field
+        of view and dynamic range and measured at thousands to tens of thousands of
+        cycles/rad; it is not the classical ``a/λ``. The form is debated: for the
+        radiative-transfer view, a flat ``exp(-τ_sc)``, pass a low ``ν_c`` such as 100
+        cycles/rad. See ``aerosol_kopeika_mtf`` for the sources.
 
         DC-normalised — pure path attenuation is not included.
         Temporally static (aerosols change on minute scales, not ms).
@@ -864,11 +873,10 @@ class MTF_Model_1D:
         Parameters
         ----------
         scattering_optical_thickness : float
-            ``τ_sc`` along the path (dimensionless). Compute via
+            ``τ_sc`` along the path (dimensionless), ``≥ 0``. Compute via
             ``tau_from_visibility`` or ``AtmosphericModel.tau_sc``.
         cutoff_freq : Quantity
-            Aerosol angular cutoff frequency (cycles/rad). Roughly
-            ``ν_c ≈ a / λ`` where ``a`` is the dominant aerosol radius.
+            Kopeika's practical aerosol cutoff ``f*`` (cycles/rad), ``> 0``.
         focal_length : Quantity["length"]
             System focal length.
 
@@ -876,7 +884,14 @@ class MTF_Model_1D:
         -------
         MTF_Model_1D
             Aerosol MTF model.
+
+        Raises
+        ------
+        ValueError
+            If ``τ_sc`` is negative or not finite, or ``ν_c`` is not positive.
         """
+        validate_aerosol_params(scattering_optical_thickness, cutoff_freq)
+
         id_str = (
             f"Aerosol Kopeika MTF: τ_sc={scattering_optical_thickness:.4g}, "
             f"ν_c={cutoff_freq:.4g}, F={focal_length:.4g}"

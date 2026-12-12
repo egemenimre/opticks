@@ -4,8 +4,8 @@
 #
 # Licensed under GNU GPL v3.0. See LICENSE.md for more info.
 """
-Atmospheric aerosol MTF model — Kopeika piecewise backend, the
-visibility-to-tau helper, and the aerosol validator.
+Atmospheric aerosol MTF model — Kopeika's practical piecewise backend, the
+aerosol validator, and the builder from an ``AtmosphericModel``.
 
 Aerosol pure-attenuation (``exp(-A_a · L)``) is **stripped** because it
 belongs in radiometry/SNR, not the MTF chain.
@@ -20,7 +20,7 @@ here captures only the forward-peaked aerosol component.
 Unit-handling note
 ------------------
 Image-plane frequency ``f`` (cycles/mm) and focal length ``F`` (length)
-multiply to give the angular frequency in cycles/rad. ``u.cy_count`` is a
+multiply to give the angular frequency in cycles/rad. ``u_cy_count`` is a
 pure dimensionless counting unit (1 cycle = 1, not 2π rad), so
 ``(f · F).decompose()`` yields the correct numerical value without any
 2π artefact. Division by ``cutoff_freq`` (also in cycles/rad) produces
@@ -54,12 +54,30 @@ def aerosol_kopeika_mtf(
     cutoff_freq: Quantity,
     focal_length: Quantity,
 ) -> float | NDArray[np.float64]:
-    """Kopeika aerosol scattering MTF — classical piecewise form.
+    """Kopeika's practical, instrumentation-based aerosol MTF.
 
     ``MTF(f) = exp[-τ_sc · (ν/ν_c)²]   for  ν ≤ ν_c``
     ``MTF(f) = exp[-τ_sc]              for  ν >  ν_c``
 
-    where ``ν = f · F`` is the angular frequency in cycles/rad.
+    where ``ν = f · F`` is the angular frequency in cycles/rad (Kopeika, *A System
+    Engineering Approach to Imaging*, Eq. 17.2.1; Sadot and Kopeika, JOSA A 10, 172,
+    1993).
+
+    ``ν_c`` is Kopeika's practical cutoff ``f*``: about the reciprocal of the largest
+    scatter angle the image records, set by the instrument's field of view and
+    dynamic range. He reports measured values of thousands to tens of thousands of
+    cycles/rad (book, p. 501). It is not the classical cutoff ``a/λ`` (``a`` the
+    aerosol radius, Eq. 17.1.1), which is only a few tens of cycles/rad. Kopeika's
+    ``S*·L``, slightly below the scattering optical thickness, is taken here as
+    ``τ_sc``, so the floor is slightly low.
+
+    The form is debated. Radiative-transfer studies put the drop at far lower
+    frequencies, about 1 to 100 cycles/rad, so that across an image's frequencies
+    the aerosol acts as the flat factor ``exp(-τ_sc)`` (Bissonnette, comment on
+    Sadot and Kopeika, JOSA A 11, 1175, 1994; Guo et al., Remote Sensing 16, 3998,
+    2024, who say Kopeika applied Lutomirski's small-angle model, valid only at
+    certain frequencies, to all of them). For that view, pass a low ``ν_c``, such as
+    100 cycles/rad.
 
     DC-normalised — pure attenuation ``exp(-A_a · L)`` is **not**
     modelled here; it belongs in the radiometry/SNR pipeline.
@@ -73,10 +91,9 @@ def aerosol_kopeika_mtf(
     input_line_freq : Quantity
         Image-plane spatial frequency (e.g. cycles/mm)
     scattering_optical_thickness : float
-        ``τ_sc`` along the path (dimensionless).
+        ``τ_sc`` along the path (dimensionless), ``≥ 0``.
     cutoff_freq : Quantity
-        Aerosol angular cutoff frequency (cycles/rad).
-        Roughly ``ν_c ≈ a / λ`` where ``a`` is the dominant aerosol radius.
+        Kopeika's practical aerosol cutoff ``f*`` (cycles/rad), ``> 0``.
     focal_length : Quantity
         System focal length.
 
@@ -84,7 +101,14 @@ def aerosol_kopeika_mtf(
     -------
     float | NDArray[np.float64]
         MTF value in [exp(-τ_sc), 1].
+
+    Raises
+    ------
+    ValueError
+        If ``τ_sc`` is negative or not finite, or ``ν_c`` is not positive.
     """
+    validate_aerosol_params(scattering_optical_thickness, cutoff_freq)
+
     nu = img_freq_to_angular(input_line_freq, focal_length)
     nu_norm = (nu / cutoff_freq).decompose().value  # type: ignore[operator]
 
@@ -110,10 +134,15 @@ def validate_aerosol_params(
     scattering_optical_thickness: float,
     cutoff_freq: Quantity,
 ) -> None:
-    """Validate Kopeika aerosol parameters."""
-    if scattering_optical_thickness < 0:
+    """Validate Kopeika aerosol parameters: ``τ_sc`` finite and ``≥ 0``, ``ν_c > 0``.
+
+    Called by ``aerosol_kopeika_mtf`` and ``MTF_Model_1D.aerosol_kopeika``, so every
+    route to the aerosol MTF checks them.
+    """
+    tau = scattering_optical_thickness
+    if not (np.isfinite(tau) and tau >= 0):
         raise ValueError(
-            f"scattering_optical_thickness must be >= 0, "
+            f"scattering_optical_thickness must be finite and >= 0, "
             f"got {scattering_optical_thickness}."
         )
     if not (cutoff_freq > 0):

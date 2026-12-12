@@ -5,6 +5,8 @@
 # Licensed under GNU GPL v3.0. See LICENSE.md for more info.
 """Tests for the turbulence MTF backend and validator."""
 
+import warnings
+
 import numpy as np
 import pytest
 from astropy.units import Quantity
@@ -131,6 +133,69 @@ class TestShortExposureTurbulence:
             f, self.r0, self.wl, self.F, self.D, tilt_correction=0.5
         )
         assert far <= near
+
+
+class TestShortExposureCutoff:
+    """Fried's short exposure ends at the optics cutoff D/λ."""
+
+    wl: Quantity = 500 * u.nm  # type: ignore[assignment]
+    F: Quantity = 5 * u.m  # type: ignore[assignment]
+    D: Quantity = 0.5 * u.m  # type: ignore[assignment]
+    # Image-plane cutoff D/(λ·F), in cy/mm
+    f_cut_mm: float = 200.0
+
+    def _freqs(self, ratio) -> Quantity:
+        """Image-plane frequencies at ``ratio`` times the cutoff."""
+        return np.asarray(ratio) * self.f_cut_mm * u_cy_count / u.mm  # type: ignore[return-value]
+
+    @pytest.mark.parametrize("d_over_r0", [1.0, 5.0, 10.0])
+    @pytest.mark.parametrize("alpha", [1.0, 0.5])
+    def test_se_regression_below_cutoff(self, d_over_r0, alpha):
+        """Below the cutoff, the values are Fried's formula, as before."""
+        r0 = self.D / d_over_r0
+        ratio = np.linspace(0.0, 0.99, 100)
+        vals = short_exposure_turbulence_mtf(
+            self._freqs(ratio), r0, self.wl, self.F, self.D, tilt_correction=alpha
+        )
+        x = ratio * d_over_r0  # λ·ν/r0, with λ·ν/D = ratio
+        expected = np.exp(-3.44 * x ** (5 / 3) * (1 - alpha * ratio ** (1 / 3)))
+        np.testing.assert_allclose(vals, expected, rtol=1e-10, atol=0)
+
+    @pytest.mark.parametrize("alpha", [1.0, 0.5])
+    def test_se_zero_above_cutoff(self, alpha):
+        """Above the cutoff the optics pass nothing: the MTF is 0, for either α."""
+        r0 = self.D / 5
+        ratio = np.array([1.0001, 1.5, 2.0, 10.0])
+        vals = short_exposure_turbulence_mtf(
+            self._freqs(ratio), r0, self.wl, self.F, self.D, tilt_correction=alpha
+        )
+        np.testing.assert_array_equal(vals, 0.0)
+
+    def test_se_zero_above_cutoff_scalar(self):
+        val = short_exposure_turbulence_mtf(
+            self._freqs(1.5), self.D / 5, self.wl, self.F, self.D
+        )
+        assert isinstance(val, float)
+        assert val == 0.0
+
+    @pytest.mark.parametrize("d_over_r0", [1.0, 5.0, 10.0])
+    @pytest.mark.parametrize("alpha", [1.0, 0.5])
+    def test_se_never_above_unity(self, d_over_r0, alpha):
+        """On a dense grid up to 3 times the cutoff, the MTF stays in [0, 1] and
+        raises no warning (before the fix it grew without bound past the cutoff)."""
+        freqs = self._freqs(np.linspace(0.0, 3.0, 3001))
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            vals = short_exposure_turbulence_mtf(
+                freqs,
+                self.D / d_over_r0,
+                self.wl,
+                self.F,
+                self.D,
+                tilt_correction=alpha,
+            )
+        assert np.all(vals >= 0.0)
+        assert np.all(vals <= 1.0)
 
 
 # ---------------------------------------------------------------------------

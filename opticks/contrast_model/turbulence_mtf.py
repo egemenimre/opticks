@@ -29,7 +29,6 @@ pure dimensionless counting unit (1 cycle = 1, not 2π rad), so
 2π artefact.
 """
 
-import warnings
 from typing import Optional
 
 import numpy as np
@@ -109,10 +108,22 @@ def short_exposure_turbulence_mtf(
     aperture_diameter: Quantity,
     tilt_correction: float = 1.0,
 ) -> float | NDArray[np.float64]:
-    """Short-exposure (tilt-removed) Kolmogorov turbulence MTF.
+    """Short-exposure (tilt-removed) Kolmogorov turbulence MTF (Fried 1966).
 
     ``MTF(f) = exp{-3.44 · x^(5/3) · [1 - α · (λ·f·F / D)^(1/3)]}``
-    with ``x = λ·f·F/r0``.
+    with ``x = λ·f·F/r0``, below the optics cutoff ``λ·f·F/D = 1``, and 0 at and
+    above it.
+
+    Fried's bracket ``1 - α·(λ·f·F/D)^(1/3)`` reaches 0 at the cutoff for ``α = 1``
+    and turns negative past it, where the formula would grow without bound. The
+    optics pass nothing there, so the MTF is set to 0. Below the cutoff it stays in
+    [0, 1].
+
+    Fried's form is an approximation: against the exact mean OTF of tilt-removed
+    short exposures, it is too low at mid frequencies (up to 3 times for
+    ``D/r0 = 5``), and it rises falsely back towards 1 as it nears the cutoff, where
+    its bracket goes to 0 (by a factor of 200 between 0.6 and 0.97 of the cutoff for
+    ``D/r0 = 10``). Both matter only where the MTF is already small.
 
     **When to use the short-exposure form**: integration time
     ``T ≲ τ₀`` (atmospheric coherence time). τ₀ is wavelength-dependent
@@ -155,25 +166,19 @@ def short_exposure_turbulence_mtf(
     Returns
     -------
     float | NDArray[np.float64]
-        MTF value (typically [0, 1]; can marginally exceed 1 at
-        low frequencies for the empirical form). Validated only
-        for non-negativity.
+        MTF value in [0, 1]; 0 at and above the optics cutoff ``D/λ``.
     """
     nu = img_freq_to_angular(input_line_freq, focal_length)
     x = (wavelength * nu / r0).decompose().value  # type: ignore[operator]
     y = (wavelength * nu / aperture_diameter).decompose().value  # type: ignore[operator]
 
-    bracket = 1.0 - tilt_correction * y ** (1.0 / 3.0)
-    mtf = np.exp(-3.44 * x ** (5.0 / 3.0) * bracket)
+    # Clipped at 0 so the exponent stays finite past the cutoff, where the MTF is
+    # set to 0 anyway.
+    bracket = np.clip(1.0 - tilt_correction * y ** (1.0 / 3.0), 0.0, None)
+    mtf = np.where(y < 1.0, np.exp(-3.44 * x ** (5.0 / 3.0) * bracket), 0.0)
 
+    check_mtf_below_unity(mtf, "short-exposure turbulence")
     check_mtf_nonneg(mtf, "short-exposure turbulence")
-
-    if np.any(mtf > 1.05):
-        warnings.warn(
-            f"Short-exposure turbulence MTF exceeds 1.05 (max={np.max(mtf):.4g}); "
-            "check r0, aperture_diameter and tilt_correction parameters.",
-            stacklevel=2,
-        )
 
     scalar_input = np.ndim(input_line_freq) == 0
     return float(mtf) if scalar_input else mtf
