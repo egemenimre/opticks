@@ -43,6 +43,21 @@ The following MTF types are supported:
 
 The full [System MTF example](../examples/sat_mtf_budget.ipynb) illustrates the use of almost all of them. "Slicing an External 2D MTF" is explained in the next section, as it enables detailed Wavefront models to be incorporated.
 
+### Frequency Units
+
+Spatial frequencies are in cycles per length, written with opticks' `u_cy_count` unit: `30 * u_cy_count / u.mm` is 30 cycles/mm. Angular frequencies, such as the aerosol cutoff, are in cycles per radian: `3e4 * u_cy_count / u.rad`. Use `u_cy_count` throughout; some models also accept plain `1 / u.mm`, but not all.
+
+```python
+import numpy as np
+
+from opticks import u, u_cy_count
+
+freqs = np.linspace(0, 77, 100) * u_cy_count / u.mm
+mtf_values = mtf_model.mtf_value(freqs)
+```
+
+Do not use astropy's `u.cy` (or `u.cycle`): it is an angle, 2π rad, not a count of cycles, so `30 * u.cy / u.mm` would be read as 2π times 30 cycles/mm. The MTF models refuse it with a `UnitConversionError` that names `u_cy_count`.
+
 ## Detector Diffusion, Crosstalk, and CTE MTF
 
 ### Detector Diffusion MTF

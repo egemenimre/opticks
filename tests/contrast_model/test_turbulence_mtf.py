@@ -237,3 +237,37 @@ class TestTurbulenceValidation:
     def test_validate_se_with_aperture_passes(self):
         """SE with aperture_diameter and default tilt_correction is valid."""
         validate_turbulence_params(ExposureType.SHORT, 0.3 * u.m, 1.0)
+
+
+# ---------------------------------------------------------------------------
+# Frequency units
+# ---------------------------------------------------------------------------
+
+
+class TestTurbulenceFrequencyUnits:
+    """The backends refuse astropy's u.cy (2π rad) and take plain 1/mm."""
+
+    r0: Quantity = 0.05 * u.m  # type: ignore[assignment]
+    wl: Quantity = 550 * u.nm  # type: ignore[assignment]
+    F: Quantity = 1.5 * u.m  # type: ignore[assignment]
+    D: Quantity = 0.2 * u.m  # type: ignore[assignment]
+
+    def _both(self, freq):
+        return (
+            long_exposure_turbulence_mtf(freq, self.r0, self.wl, self.F),
+            short_exposure_turbulence_mtf(freq, self.r0, self.wl, self.F, self.D),
+        )
+
+    def test_astropy_cy_refused(self):
+        freq = 30 * u.cy / u.mm
+        with pytest.raises(u.UnitConversionError, match="u_cy_count"):
+            long_exposure_turbulence_mtf(freq, self.r0, self.wl, self.F)
+        with pytest.raises(u.UnitConversionError, match="u_cy_count"):
+            short_exposure_turbulence_mtf(freq, self.r0, self.wl, self.F, self.D)
+
+    def test_plain_inverse_mm_agrees(self):
+        freqs = np.array([5.0, 30.0, 80.0])
+        for val_plain, val_cy in zip(
+            self._both(freqs / u.mm), self._both(freqs * u_cy_count / u.mm), strict=True
+        ):
+            np.testing.assert_allclose(val_plain, val_cy, rtol=1e-12)

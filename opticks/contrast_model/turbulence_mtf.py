@@ -24,9 +24,10 @@ Unit-handling note
 ------------------
 Image-plane frequency ``f`` (cycles/mm) and focal length ``F`` (length)
 multiply to give the angular frequency in cycles/rad. ``u_cy_count`` is a
-pure dimensionless counting unit (1 cycle = 1, not 2π rad), so
-``(f · F).decompose()`` yields the correct numerical value without any
-2π artefact.
+pure dimensionless counting unit (1 cycle = 1, not 2π rad). Frequencies are
+turned into plain numbers by ``strip_freq_unit``, which also takes plain
+``1/mm`` and refuses astropy's ``u.cy`` (2π rad), so no 2π artefact can
+slip in.
 """
 
 from typing import Optional
@@ -35,6 +36,7 @@ import numpy as np
 from astropy.units import Quantity
 from numpy.typing import NDArray
 
+from opticks import u
 from opticks.contrast_model.atmospheric_model import (
     AtmosphericGeometry,
     AtmosphericModel,
@@ -45,6 +47,7 @@ from opticks.contrast_model.mtf_utils import (
     check_mtf_nonneg,
     img_freq_to_angular,
     reject_unused_params,
+    strip_freq_unit,
 )
 
 # ---------------------------------------------------------------------------
@@ -88,8 +91,8 @@ def long_exposure_turbulence_mtf(
     float | NDArray[np.float64]
         MTF value in [0, 1].
     """
-    nu = img_freq_to_angular(input_line_freq, focal_length)
-    x = (wavelength * nu / r0).decompose().value  # type: ignore[operator]
+    nu = strip_freq_unit(img_freq_to_angular(input_line_freq, focal_length), u.rad)
+    x = nu * (wavelength / r0).to(u.one).value
 
     mtf = np.exp(-3.44 * x ** (5.0 / 3.0))
 
@@ -168,9 +171,9 @@ def short_exposure_turbulence_mtf(
     float | NDArray[np.float64]
         MTF value in [0, 1]; 0 at and above the optics cutoff ``D/λ``.
     """
-    nu = img_freq_to_angular(input_line_freq, focal_length)
-    x = (wavelength * nu / r0).decompose().value  # type: ignore[operator]
-    y = (wavelength * nu / aperture_diameter).decompose().value  # type: ignore[operator]
+    nu = strip_freq_unit(img_freq_to_angular(input_line_freq, focal_length), u.rad)
+    x = nu * (wavelength / r0).to(u.one).value
+    y = nu * (wavelength / aperture_diameter).to(u.one).value
 
     # Clipped at 0 so the exponent stays finite past the cutoff, where the MTF is
     # set to 0 anyway.

@@ -174,3 +174,44 @@ class TestAerosolLowCutoff:
         freqs = np.linspace(1, 100, 100) * u_cy_count / u.mm
         vals = aerosol_kopeika_mtf(freqs, tau, 100 * u_cy_count / u.rad, 1.5 * u.m)
         assert_allclose(vals, np.exp(-tau), rtol=1e-12)
+
+
+class TestAerosolFrequencyUnits:
+    """The frequency and the cutoff refuse astropy's u.cy (2π rad), and plain 1/mm
+    and 1/rad stay accepted."""
+
+    tau = 0.3
+    nu_c: Quantity = 3e4 * u_cy_count / u.rad  # type: ignore[assignment]
+    F: Quantity = 1.5 * u.m  # type: ignore[assignment]
+    freqs = np.array([5.0, 15.0, 30.0])
+
+    def test_astropy_cy_refused_in_frequency(self):
+        with pytest.raises(u.UnitConversionError, match="u_cy_count"):
+            aerosol_kopeika_mtf(30 * u.cy / u.mm, self.tau, self.nu_c, self.F)
+
+    def test_astropy_cy_refused_in_cutoff(self):
+        with pytest.raises(u.UnitConversionError, match="u_cy_count"):
+            aerosol_kopeika_mtf(
+                30 * u_cy_count / u.mm, self.tau, 3e4 * u.cy / u.rad, self.F
+            )
+
+    def test_plain_inverse_units_agree(self):
+        assert_allclose(
+            aerosol_kopeika_mtf(self.freqs / u.mm, self.tau, 3e4 / u.rad, self.F),
+            aerosol_kopeika_mtf(
+                self.freqs * u_cy_count / u.mm, self.tau, self.nu_c, self.F
+            ),
+            rtol=1e-12,
+        )
+
+    def test_model_route_refuses_astropy_cy_cutoff(self):
+        model = AtmosphericModel(
+            cn2_ground=1.7e-14 * u.m ** (-2 / 3),
+            hv_wind=21 * u.m / u.s,
+            tau_sc_at_550nm=0.15,
+            nu_c=3e4 * u.cy / u.rad,
+        )
+        geometry = AtmosphericGeometryPreset.DRONE_LONG_RANGE.geometry
+        mtf_model = aerosol_mtf_from_model(model, geometry, 550 * u.nm, self.F)
+        with pytest.raises(u.UnitConversionError, match="u_cy_count"):
+            mtf_model.mtf_value(30 * u_cy_count / u.mm)

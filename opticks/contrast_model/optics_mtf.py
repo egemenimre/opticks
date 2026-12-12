@@ -18,6 +18,7 @@ from prysm._richdata import RichData
 from prysm.otf import mtf_from_psf
 
 from opticks import u, u_cy_count
+from opticks.contrast_model.mtf_utils import strip_freq_unit
 from opticks.utils.prysm_utils import richdata_with_units
 
 # ---------------------------------------------------------------------------
@@ -48,8 +49,10 @@ def ideal_optical_mtf(
         MTF value between 0 and 1
     """
 
-    # normalised optical frequency (cycles/cycles → dimensionless ratio, stripped for arccos)
-    nu = (input_line_freq / spatial_cutoff_freq).decompose().value
+    # normalised optical frequency; strip_freq_unit refuses astropy's u.cy (2π rad)
+    nu = strip_freq_unit(input_line_freq, u.mm) / strip_freq_unit(
+        spatial_cutoff_freq, u.mm
+    )
     # This is the alternative formulation
     # psi = np.arccos(f_ov_fc)
     # mtf_ideal_optical = 2/np.pi * (psi-np.cos(psi)*np.sin(psi))
@@ -133,8 +136,10 @@ def _aberration_transfer_factor(
         ATF value (<1)
     """
 
-    # normalised optical frequency
-    nu = input_line_freq / spatial_cutoff_freq
+    # normalised optical frequency; strip_freq_unit refuses astropy's u.cy (2π rad)
+    nu = strip_freq_unit(input_line_freq, u.mm) / strip_freq_unit(
+        spatial_cutoff_freq, u.mm
+    )
 
     # compute ATF
     mtf_value = 1 - ((w_rms / 0.18) ** 2 * (1 - 4 * (nu - 0.5) ** 2))

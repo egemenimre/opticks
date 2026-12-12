@@ -29,7 +29,7 @@ from opticks.contrast_model.detector_mtf import (
     validate_cte_params,
     validate_diffusion_params,
 )
-from opticks.contrast_model.mtf_utils import reject_unused_params
+from opticks.contrast_model.mtf_utils import reject_unused_params, strip_freq_unit
 from opticks.contrast_model.optics_mtf import (
     aberrated_optical_mtf,
     ideal_optical_mtf,
@@ -1070,8 +1070,8 @@ def _detector_sampling_mtf(
         MTF value (usually between 0 and 1, though can be negative)
     """
 
-    # a_fx is physically cycles/pixel; /u_cy_count strips the unit label to dimensionless for np.sinc
-    a_fx = (pixel_pitch * input_line_freq / u_cy_count).decompose()
+    # a_fx in cycles/pixel; strip_freq_unit refuses astropy's u.cy (2π rad)
+    a_fx = pixel_pitch.to(u.mm).value * strip_freq_unit(input_line_freq, u.mm)
 
     # This is the alternative formulation
     # a_fx = (input_line_freq / self.nyquist_freq).to_reduced_units()/2
@@ -1079,7 +1079,7 @@ def _detector_sampling_mtf(
     # This is the alternative formulation (negative values possible)
     # return np.sin(np.pi * a_fx) / (np.pi * a_fx)
 
-    mtf_value = np.sinc(a_fx.value)
+    mtf_value = np.sinc(a_fx)
 
     # force return float
     return _force_return_float(mtf_value)
@@ -1111,10 +1111,10 @@ def _smear_mtf(
     float | NDArray[np.float64]
         MTF value (usually between 0 and 1, though can be negative)
     """
-    # a_fx is physically cycles/pixel; /u_cy_count strips the unit label to dimensionless
-    a_fx = pixel_pitch * input_line_freq / u_cy_count
+    # a_fx in cycles/pixel; strip_freq_unit refuses astropy's u.cy (2π rad)
+    a_fx = pixel_pitch.to(u.mm).value * strip_freq_unit(input_line_freq, u.mm)
 
-    mtf_value = np.sinc((blur_extent * a_fx).decompose().value)  # type: ignore[union-attr]
+    mtf_value = np.sinc(Quantity(blur_extent * a_fx).to(u.one).value)
 
     # force return float
     return _force_return_float(mtf_value)
@@ -1154,10 +1154,10 @@ def _jitter_mtf(
         MTF value between 0 and 1
     """
 
-    # a_fx is physically cycles/pixel; /u_cy_count strips the unit label to dimensionless
-    a_fx = pixel_pitch * input_line_freq / u_cy_count
+    # a_fx in cycles/pixel; strip_freq_unit refuses astropy's u.cy (2π rad)
+    a_fx = pixel_pitch.to(u.mm).value * strip_freq_unit(input_line_freq, u.mm)
 
-    mtf_value = np.exp(-2 * ((np.pi * jitter_stdev * a_fx).decompose() ** 2))  # type: ignore[union-attr]
+    mtf_value = np.exp(-2 * Quantity(np.pi * jitter_stdev * a_fx).to(u.one).value ** 2)
 
     # force return float
     return _force_return_float(mtf_value)

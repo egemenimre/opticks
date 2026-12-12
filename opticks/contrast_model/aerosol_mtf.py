@@ -21,10 +21,10 @@ Unit-handling note
 ------------------
 Image-plane frequency ``f`` (cycles/mm) and focal length ``F`` (length)
 multiply to give the angular frequency in cycles/rad. ``u_cy_count`` is a
-pure dimensionless counting unit (1 cycle = 1, not 2π rad), so
-``(f · F).decompose()`` yields the correct numerical value without any
-2π artefact. Division by ``cutoff_freq`` (also in cycles/rad) produces
-a clean dimensionless ratio.
+pure dimensionless counting unit (1 cycle = 1, not 2π rad). The frequency
+and ``cutoff_freq`` (in cycles/rad) are turned into plain numbers by
+``strip_freq_unit``, which also takes plain ``1/mm`` and ``1/rad`` and
+refuses astropy's ``u.cy`` (2π rad), so no 2π artefact can slip in.
 """
 
 from typing import Optional
@@ -33,6 +33,7 @@ import numpy as np
 from astropy.units import Quantity
 from numpy.typing import NDArray
 
+from opticks import u
 from opticks.contrast_model.atmospheric_model import (
     AtmosphericGeometry,
     AtmosphericModel,
@@ -41,6 +42,7 @@ from opticks.contrast_model.mtf_utils import (
     check_mtf_below_unity,
     check_mtf_nonneg,
     img_freq_to_angular,
+    strip_freq_unit,
 )
 
 # ---------------------------------------------------------------------------
@@ -110,7 +112,7 @@ def aerosol_kopeika_mtf(
     validate_aerosol_params(scattering_optical_thickness, cutoff_freq)
 
     nu = img_freq_to_angular(input_line_freq, focal_length)
-    nu_norm = (nu / cutoff_freq).decompose().value  # type: ignore[operator]
+    nu_norm = strip_freq_unit(nu, u.rad) / strip_freq_unit(cutoff_freq, u.rad)
 
     mtf = np.where(
         nu_norm <= 1.0,

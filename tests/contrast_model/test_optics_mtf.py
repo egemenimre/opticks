@@ -11,7 +11,11 @@ from astropy.units import isclose as qty_isclose
 
 from opticks import u, u_cy_count
 from opticks.contrast_model.mtf import MTF_Model_1D
-from opticks.contrast_model.optics_mtf import FieldAberrationModel
+from opticks.contrast_model.optics_mtf import (
+    FieldAberrationModel,
+    aberrated_optical_mtf,
+    ideal_optical_mtf,
+)
 from opticks.imaging_model.optics import Optics
 
 
@@ -278,3 +282,39 @@ class TestFieldAberrationModel:
         h_x, h_y = optics.normalised_field_from_focal_plane_xy(-r_max / 2, r_max / 2)
         assert h_x == pytest.approx(-0.5, rel=1e-12)
         assert h_y == pytest.approx(0.5, rel=1e-12)
+
+
+class TestOpticsFrequencyUnits:
+    """The ideal and aberrated optics refuse astropy's u.cy (2π rad), in the
+    frequency or the cutoff, and take plain 1/mm."""
+
+    cutoff: Quantity = 100 * u_cy_count / u.mm  # type: ignore[assignment]
+    freqs = np.array([5.0, 30.0, 80.0])
+
+    @staticmethod
+    def _both(freq, cutoff):
+        return (
+            ideal_optical_mtf(freq, cutoff),
+            aberrated_optical_mtf(freq, cutoff, 0.05),
+        )
+
+    def test_astropy_cy_refused_in_frequency(self):
+        with pytest.raises(u.UnitConversionError, match="u_cy_count"):
+            ideal_optical_mtf(30 * u.cy / u.mm, self.cutoff)
+        with pytest.raises(u.UnitConversionError, match="u_cy_count"):
+            aberrated_optical_mtf(30 * u.cy / u.mm, self.cutoff, 0.05)
+
+    def test_astropy_cy_refused_in_cutoff(self):
+        with pytest.raises(u.UnitConversionError, match="u_cy_count"):
+            ideal_optical_mtf(30 * u_cy_count / u.mm, 100 * u.cy / u.mm)
+        with pytest.raises(u.UnitConversionError, match="u_cy_count"):
+            aberrated_optical_mtf(30 * u_cy_count / u.mm, 100 * u.cy / u.mm, 0.05)
+
+    def test_plain_inverse_mm_agrees(self):
+        """Plain 1/mm agrees; the aberrated MTF used to refuse it."""
+        for val_plain, val_cy in zip(
+            self._both(self.freqs / u.mm, 100 / u.mm),
+            self._both(self.freqs * u_cy_count / u.mm, self.cutoff),
+            strict=True,
+        ):
+            np.testing.assert_allclose(val_plain, val_cy, rtol=1e-12)
