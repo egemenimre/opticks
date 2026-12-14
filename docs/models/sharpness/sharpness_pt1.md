@@ -32,7 +32,7 @@ While MTF can be defined for just the optics and the detector of an imager in a 
 
 Even though MTF can be evaluated as a single value for a single input line frequency, it is more useful to evaluate it as the plot of possible line frequencies, starting from low frequencies (usually corresponding to high MTF values) to higher frequencies (usually with decreasing MTF values), all the way to the Nyquist limit of the detector, which sets the practical limit of the resolution. The following plot shows the Optics, Detector and the resulting Imager MTF decrease with the increasing input line frequency, as well as the Nyquist limit.
 
-![Static MTF](images/static_mtf.png "Sample MTF plot")
+![Static MTF](../images/static_mtf.png "Sample MTF plot")
 
 A rule of thumb is that the resolution limit of the system is at the frequency for which the MTF is equal to 0.1[^2].
 

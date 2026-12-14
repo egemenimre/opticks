@@ -498,4 +498,4 @@ We begin by initialising the {py:class}`.MTF_Plot_1D`. We then add each item to 
 
 The end result looks like this:
 
-![Static MTF](images/static_mtf.png "Sample MTF plot")
+![Static MTF](../images/static_mtf.png "Sample MTF plot")

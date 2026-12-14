@@ -926,7 +926,9 @@ class MTF_Model_1D:
         Models the MTF of the interpolation step that resamples from a grid
         of spacing ``input_pitch`` (= local SSD on the ground) onto a grid
         of spacing ``output_pitch`` (= ortho grid).  The same expression
-        covers both upsampling and downsampling via::
+        covers both upsampling and downsampling via:
+
+        .. code-block:: text
 
             p_eff = max(input_pitch, output_pitch)
             MTF(f) = |H_kernel(f · p_eff)|

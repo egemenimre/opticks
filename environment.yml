@@ -21,6 +21,7 @@ dependencies:
   - sphinx-notfound-page
   - sphinx-hoverxref
   - sphinx_rtd_theme
+  - pandoc  # for nbsphinx
   - pip
   - pip:
       # Use the latest development version of prysm

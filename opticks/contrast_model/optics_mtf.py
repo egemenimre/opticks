@@ -385,7 +385,7 @@ class FieldAberrationModel:
 
         Returns
         -------
-        Quantity["length"]
+        Quantity
             RMS WFE (in nm)
         """
         # Per-term variance (Mahajan balanced):
