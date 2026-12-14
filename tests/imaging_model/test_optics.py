@@ -4,6 +4,7 @@
 #
 # Licensed under GNU GPL v3.0. See LICENSE.md for more info.
 
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -309,8 +310,9 @@ class TestOptics:
         with pytest.raises(ValueError):
             optics.pupil_functs["mono"].to_MTF_Model_1D("x")
 
-        # compute PSF
-        optics.compute_psf("mono", 5.0 * u.um, 256, with_units=True)
+        # compute PSF; 1 µm keeps the grid within λF#/2 = 1.1 µm and its 256 µm field
+        # of view within the PSF plane's period, 128 λF# = 281.6 µm
+        optics.compute_psf("mono", 1.0 * u.um, 256, with_units=True)
 
         # PupilFunction.to_MTF_Model_1D
         mtf_1d = optics.pupil_functs["mono"].to_MTF_Model_1D("x")
@@ -325,3 +327,78 @@ class TestOptics:
         np.testing.assert_array_equal(
             mtf_1d.mtf_value(test_freq), mtf_1d_optics.mtf_value(test_freq)
         )
+
+
+class TestPSFSamplingGuard:
+    """compute_psf warns when the PSF grid aliases."""
+
+    # Pléiades-like optics, F/19.85: λF# is 12.9 µm at 650 nm
+    yaml_text = """
+    name: PSF sampling guard
+    focal_length: 12905 mm
+    aperture_diameter: 650 mm
+    image_diam_on_focal_plane: 400 mm"""
+
+    wvl = Quantity(0.65, u.um)
+
+    def _optics(self, aperture_samples: int, wvls: Quantity | None = None) -> Optics:
+        optics = Optics.from_yaml_text(self.yaml_text)
+        optics.set_aperture_model(
+            Aperture.circle_aperture(optics.aperture_diameter, aperture_samples)
+        )
+        if wvls is None:
+            optics.add_mono_pupil_function("p", self.wvl)
+        else:
+            optics.add_poly_pupil_function("p", wvls, [None] * len(wvls))
+        return optics
+
+    def _psf_dx(
+        self, optics: Optics, q: float, wvl: Quantity | None = None
+    ) -> Quantity:
+        """PSF sample distance λF#/Q."""
+        wvl_psf: Quantity = self.wvl if wvl is None else wvl
+        return Quantity(wvl_psf * optics.f_number / q, u.um)
+
+    @pytest.mark.parametrize("aperture_samples", [64, 128])
+    def test_replicas_warn(self, aperture_samples):
+        """The assessment's case: a 1024-sample PSF at Q = 4 on a small pupil grid."""
+        optics = self._optics(aperture_samples)
+        with pytest.warns(UserWarning, match="overlaps its own copies"):
+            optics.compute_psf("p", self._psf_dx(optics, 4), psf_samples=1024)
+
+    @pytest.mark.parametrize(
+        ("aperture_samples", "q", "psf_samples"),
+        [
+            (512, 4, 1024),  # field of view half the period
+            (256, 4, 1024),  # field of view exactly the period
+            (256, 2, 512),  # the psf_scaling tutorial: both limits exactly
+            (512, 2.5, 256),  # spacing finer than λF#/2
+        ],
+    )
+    def test_within_limits_silent(self, aperture_samples, q, psf_samples):
+        """Grids within both limits, or exactly at them, stay silent."""
+        optics = self._optics(aperture_samples)
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            optics.compute_psf("p", self._psf_dx(optics, q), psf_samples=psf_samples)
+
+    @pytest.mark.parametrize("q", [1, 1.5])
+    def test_undersampled_warns(self, q):
+        """A spacing coarser than λF#/2 warns; the field of view is within the period."""
+        optics = self._optics(512)
+        with pytest.warns(UserWarning, match="coarser than λF#/2") as record:
+            optics.compute_psf("p", self._psf_dx(optics, q), psf_samples=256)
+
+        assert not any("overlaps" in str(w.message) for w in record)
+
+    def test_polychromatic_uses_shortest_wavelength(self):
+        """Nyquist at the longest wavelength is undersampled at the shortest."""
+        wvl_short, wvl_long = Quantity(0.5, u.um), Quantity(0.8, u.um)
+        optics = self._optics(512, Quantity([wvl_short, wvl_long]))
+
+        with pytest.warns(UserWarning, match=r"at 0.5 um"):
+            optics.compute_psf("p", self._psf_dx(optics, 2, wvl_long), psf_samples=256)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")
+            optics.compute_psf("p", self._psf_dx(optics, 2, wvl_short), psf_samples=256)

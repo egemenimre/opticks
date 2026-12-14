@@ -215,6 +215,13 @@ class Optics(ImagerComponent):
         -------
         RichData
             PSF model
+
+        Warns
+        -----
+        UserWarning
+            if the PSF grid aliases at the shortest wavelength: a field of view
+            larger than the PSF plane's period, λf over the aperture sample distance
+            (N λF# for N aperture samples), or a sample distance coarser than λF#/2.
         """
         return self.pupil_functs[pupil_name].compute_psf(
             psf_dx, psf_samples, wvl_ref, with_units
