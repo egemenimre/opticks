@@ -243,11 +243,21 @@ def _force_return_float(mtf_value):
 
 # Mahajan RMS-per-term variance coefficients (Table 7.3, Aberration Theory
 # Made Simple, 2nd Ed., SPIE Press, 2011).  Each maps a peak Seidel
-# coefficient to its RMS contribution via  sigma_i = c_i * |W_ijk|.
+# coefficient to its RMS contribution via  sigma_i = c_i * |W_ijk|, over the unit
+# disk: spherical aberration and astigmatism balanced with defocus, coma balanced
+# with tilt, field curvature as defocus with piston removed.
 _RMS_COEFF_SPHERICAL = 1.0 / (6.0 * np.sqrt(5.0))  # W_040
-_RMS_COEFF_COMA = 1.0 / (2.0 * np.sqrt(2.0) * np.sqrt(2.0))  # W_131
+_RMS_COEFF_COMA = 1.0 / (6.0 * np.sqrt(2.0))  # W_131
 _RMS_COEFF_ASTIGMATISM = 1.0 / (2.0 * np.sqrt(6.0))  # W_222
 _RMS_COEFF_FIELD_CURVATURE = 1.0 / (2.0 * np.sqrt(3.0))  # W_220
+
+# ANSI/OSA (0-based) indices of the Zernike terms the Seidel model fills
+_ANSI_ASTIG_SIN = 3  # (n, m) = (2, -2)
+_ANSI_DEFOCUS = 4  # (2, 0)
+_ANSI_ASTIG_COS = 5  # (2, 2)
+_ANSI_COMA_SIN = 7  # (3, -1)
+_ANSI_COMA_COS = 8  # (3, 1)
+_ANSI_SPHERICAL = 12  # (4, 0)
 
 
 class FieldAberrationModel:
@@ -416,66 +426,69 @@ class FieldAberrationModel:
         return (self.w_rms(h) / wvl).decompose().value
 
     def to_zernikes(self, h_x: float, h_y: float, n_terms: int = 15) -> Quantity:
-        """ANSI-ordered Zernike coefficient vector at field point (h_x, h_y).
+        """Zernike coefficients at field point (h_x, h_y), in ANSI order.
 
-        The mapping follows Mahajan (Ch. 7) and Wyant & Creath.  Tilt
-        balance for coma is omitted (tilt only shifts the PSF centroid
-        and does not affect MTF).
+        The coefficients are for `prysm`'s Zernike polynomials, normalised to unit RMS
+        over the pupil, in ANSI/OSA order (0-based), the default of
+        `OptPathDiff.from_zernike`. Each coefficient is the RMS of its term, so the
+        vector's RMS is `w_rms` at the field point.
+
+        The convention is that of `w_rms`: spherical aberration and astigmatism are
+        balanced with defocus, coma is balanced with tilt (tilt only shifts the PSF
+        and does not affect the MTF), and field curvature is defocus. Piston and tilt
+        are 0. With h the field radius and φ its azimuth:
+
+        - j = 4, defocus (2, 0): W_220 h² / (2√3)
+        - j = 3 and 5, astigmatism (2, -2) and (2, 2): W_222 h² sin 2φ and
+          W_222 h² cos 2φ, over 2√6
+        - j = 7 and 8, coma (3, -1) and (3, 1): W_131 h sin φ and W_131 h cos φ,
+          over 6√2
+        - j = 12, spherical aberration (4, 0): W_040 / (6√5)
 
         Parameters
         ----------
         h_x, h_y : float
             Normalised field coordinates, each in [-1, 1]
         n_terms : int, optional
-            Length of the returned vector (default 15, up to ANSI j = 14)
+            Length of the returned vector, at least 13 to hold spherical aberration
+            (default 15, up to ANSI j = 14)
 
         Returns
         -------
         Quantity
             Zernike coefficient array (in nm), ANSI-ordered
+
+        Raises
+        ------
+        ValueError
+            if `n_terms` is below 13
         """
+        if n_terms <= _ANSI_SPHERICAL:
+            raise ValueError(
+                f"n_terms is {n_terms}; it must be at least {_ANSI_SPHERICAL + 1} to "
+                f"hold spherical aberration at ANSI j = {_ANSI_SPHERICAL}."
+            )
+
         h = np.hypot(h_x, h_y)
         phi_h = np.arctan2(h_y, h_x)  # field azimuth
 
         z = np.zeros(n_terms) * u.nm
 
-        # --- Spherical: W_040 → Z11 (ANSI j=11, n=4,m=0) with Z4 balance ---
-        # Peak-to-RMS balanced spherical: Z11 coeff = W_040 / (6*sqrt(5))
-        # but we store the *peak* coefficient and the Zernike expansion
-        # uses peak coefficients directly in the Noll/ANSI expansion.
-        # Standard mapping (Mahajan Table 7.2):
-        #   Z11 = W_040                (primary spherical)
-        #   Z4  += -W_040              (defocus balance for spherical)
-        if n_terms > 11:
-            z[11] = self.w040  # type: ignore[index]
-        if n_terms > 4:
-            z[4] = z[4] - self.w040  # type: ignore[index]  # defocus balance
+        # spherical aberration, balanced with defocus
+        z[_ANSI_SPHERICAL] = _RMS_COEFF_SPHERICAL * self.w040  # type: ignore[index]
 
-        # --- Coma: W_131 → Z7/Z8 (ANSI j=7,8; n=3,m=±1) ---
-        # At field (h_x, h_y), peak coma = W_131 * h, rotated by phi_h.
-        #   Z7 = W_131 * h * cos(phi_h)    (coma-x)
-        #   Z8 = W_131 * h * sin(phi_h)    (coma-y)
-        # Tilt balance (Z1/Z2) omitted — no MTF effect.
-        w131_at_h = self.w131_edge * h
-        if n_terms > 8:
-            z[7] = w131_at_h * np.cos(phi_h)  # type: ignore[index]
-            z[8] = w131_at_h * np.sin(phi_h)  # type: ignore[index]
+        # coma, balanced with tilt: W_131 h ρ³ cos(θ - φ)
+        coma = _RMS_COEFF_COMA * self.w131_edge * h
+        z[_ANSI_COMA_COS] = coma * np.cos(phi_h)  # type: ignore[index]
+        z[_ANSI_COMA_SIN] = coma * np.sin(phi_h)  # type: ignore[index]
 
-        # --- Astigmatism: W_222 → Z5/Z6 (ANSI j=5,6; n=2,m=±2) ---
-        # At field (h_x, h_y), peak astigmatism = W_222 * h^2, at azimuth 2*phi_h.
-        #   Z5 = W_222 * h^2 * cos(2*phi_h)
-        #   Z6 = W_222 * h^2 * sin(2*phi_h)
-        #   Z4 += -W_222 * h^2 / 2         (defocus balance for astigmatism)
-        w222_at_h = self.w222_edge * h**2
-        if n_terms > 6:
-            z[5] = w222_at_h * np.cos(2 * phi_h)  # type: ignore[index]
-            z[6] = w222_at_h * np.sin(2 * phi_h)  # type: ignore[index]
-        if n_terms > 4:
-            z[4] = z[4] - w222_at_h / 2  # type: ignore[index]  # defocus balance
+        # astigmatism, balanced with defocus: W_222 h² ρ² cos²(θ - φ)
+        astig = _RMS_COEFF_ASTIGMATISM * self.w222_edge * h**2
+        z[_ANSI_ASTIG_COS] = astig * np.cos(2 * phi_h)  # type: ignore[index]
+        z[_ANSI_ASTIG_SIN] = astig * np.sin(2 * phi_h)  # type: ignore[index]
 
-        # --- Field curvature: W_220 → Z4 (ANSI j=4, n=2,m=0) ---
-        w220_at_h = self.w220_edge * h**2
-        if n_terms > 4:
-            z[4] = z[4] + w220_at_h  # type: ignore[index]
+        # field curvature: W_220 h² ρ², piston removed
+        defocus = _RMS_COEFF_FIELD_CURVATURE * self.w220_edge * h**2
+        z[_ANSI_DEFOCUS] = defocus  # type: ignore[index]
 
         return z

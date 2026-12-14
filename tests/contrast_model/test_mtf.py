@@ -302,3 +302,21 @@ def test_cutoff_in_astropy_cy_refused(mtf_model):
     """A cutoff frequency in astropy's u.cy is refused too."""
     with pytest.raises(u.UnitConversionError, match="u_cy_count"):
         mtf_model.mtf_value(30 * _CY_MM)
+
+
+class TestModelIds:
+    """The model ids read as sentences."""
+
+    pitch = Quantity(6.0, u.um)
+
+    def test_motion_blur_id(self):
+        model = MTF_Model_1D.motion_blur(self.pitch, 0.1)
+        assert model.id == (
+            "Motion Blur MTF with pixel pitch 6.0 um and blur extent 0.100000"
+        )
+
+    def test_jitter_id(self):
+        model = MTF_Model_1D.jitter(self.pitch, 0.1)
+        assert model.id == (
+            "Jitter MTF with pixel pitch 6.0 um and jitter standard deviation 0.100000"
+        )

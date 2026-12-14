@@ -303,7 +303,7 @@ class MTF_Model_1D:
 
         # set the id
         id = (
-            f"Motion Blur MTF with pixel pitch {pixel_pitch}"
+            f"Motion Blur MTF with pixel pitch {pixel_pitch} "
             f"and blur extent {blur_extent:.6f}"
         )
 
@@ -377,7 +377,7 @@ class MTF_Model_1D:
 
         # set the id
         id = (
-            f"Jitter MTF with pixel pitch {pixel_pitch} and"
+            f"Jitter MTF with pixel pitch {pixel_pitch} and "
             f"jitter standard deviation {jitter_stdev:.6f}"
         )
 

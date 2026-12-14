@@ -78,7 +78,7 @@ Each coefficient (e.g. $W_{131}$) represents the *peak* wavefront deviation at t
 
 $$W_{\mathrm{rms}}(H) = \sqrt{\sum_i \sigma_i^{2}(H)}$$
 
-where each per-term RMS contribution $\sigma_i$ is obtained via the standard Mahajan variance coefficients[^4] (which account for the balanced Zernike representation of each Seidel term).
+where each per-term RMS contribution $\sigma_i$ is obtained via the standard Mahajan variance coefficients[^4] (which account for the balanced Zernike representation of each Seidel term): $W_{040}/(6\sqrt{5})$ for spherical aberration and $W_{222}H^{2}/(2\sqrt{6})$ for astigmatism, each balanced with defocus; $W_{131}H/(6\sqrt{2})$ for coma, balanced with tilt, which only shifts the image; and $W_{220}H^{2}/(2\sqrt{3})$ for field curvature.
 
 #### Plugging into the ATF
 
@@ -99,7 +99,7 @@ Three practical paths are available, in decreasing order of fidelity:
 
 No new API is needed for Tier A — all required methods already exist. The user manages a collection of per-field models keyed by the field position.
 
-**Tier B — Analytical Seidel model + prysm PSF.** {py:meth}`.FieldAberrationModel.to_zernikes` returns an ANSI-ordered Zernike coefficient vector at any field point $(H_x, H_y)$. This vector drives the full `prysm` PSF pipeline through {py:meth}`.OptPathDiff.from_zernike` and {py:meth}`.Optics.add_mono_pupil_function`, yielding an actual field-dependent PSF image and 2D MTF at the cost of one DFT propagation per field point. This is lower fidelity than real measurements but accounts for diffraction and aberration coupling properly.
+**Tier B — Analytical Seidel model + prysm PSF.** {py:meth}`.FieldAberrationModel.to_zernikes` returns an ANSI-ordered Zernike coefficient vector at any field point $(H_x, H_y)$, for `prysm`'s Zernikes normalised to unit RMS and balanced as above, so its RMS is $W_{\mathrm{rms}}(H)$. This vector drives the full `prysm` PSF pipeline through {py:meth}`.OptPathDiff.from_zernike` and {py:meth}`.Optics.add_mono_pupil_function`, yielding an actual field-dependent PSF image and 2D MTF at the cost of one DFT propagation per field point. This is lower fidelity than real measurements but accounts for diffraction and aberration coupling properly.
 
 **Tier C — Analytical Seidel model + empirical ATF (fastest).** The {py:class}`.FieldAberrationModel` class stores the four Seidel coefficients at the edge of the field and computes $W_{\mathrm{rms}}(H)$ at any field position. The result feeds directly into {py:meth}`.MTF_Model_1D.emp_model_aberrated_optics` (via {py:meth}`.Optics.field_mtf_model_1d`) to produce a 1D MTF curve — no `prysm` propagation needed. This is the fastest path for MTF-budget work during early system sizing, but the empirical ATF does not model aberration-specific PSF shapes (e.g. comatic tails).
 

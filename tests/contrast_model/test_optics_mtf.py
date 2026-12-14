@@ -10,6 +10,7 @@ import numpy as np
 import pytest
 from astropy.units import Quantity
 from astropy.units import isclose as qty_isclose
+from scipy.integrate import dblquad
 
 from opticks import u, u_cy_count
 from opticks.contrast_model.mtf import MTF_Model_1D
@@ -18,7 +19,9 @@ from opticks.contrast_model.optics_mtf import (
     aberrated_optical_mtf,
     ideal_optical_mtf,
 )
+from opticks.imaging_model.aperture import Aperture
 from opticks.imaging_model.optics import Optics
+from opticks.utils.prysm_utils import OptPathDiff
 
 
 class TestOpticsMTF:
@@ -154,37 +157,112 @@ class TestFieldAberrationModel:
     # ---- to_zernikes ----
 
     def test_zernikes_on_axis_only_spherical(self, model_waves):
-        """At (0,0), only spherical (Z11) and its defocus balance (Z4) are set."""
+        """At (0, 0), only balanced spherical aberration (ANSI j = 12) is set."""
         z = model_waves.to_zernikes(0.0, 0.0)
 
-        # Z11 = W_040
-        assert qty_isclose(z[11], model_waves.w040, rtol=1e-12)
+        expected = model_waves.w040 / (6 * np.sqrt(5))
+        assert qty_isclose(z[12], expected, rtol=1e-12)
 
-        # Z4 should have the defocus balance for spherical only
-        # (no astigmatism or field curvature at h=0)
-        assert qty_isclose(z[4], -model_waves.w040, rtol=1e-12)
-
-        # Coma (Z7, Z8), astigmatism (Z5, Z6) should be zero
-        assert qty_isclose(z[7], 0 * u.nm, atol=1e-15 * u.nm)
-        assert qty_isclose(z[8], 0 * u.nm, atol=1e-15 * u.nm)
-        assert qty_isclose(z[5], 0 * u.nm, atol=1e-15 * u.nm)
-        assert qty_isclose(z[6], 0 * u.nm, atol=1e-15 * u.nm)
+        others = np.delete(z.to_value(u.nm), 12)
+        assert np.all(others == 0)
 
     def test_zernikes_azimuth_rotation(self, model_waves):
-        """Rotating the field point by 90° rotates coma and astigmatism."""
+        """Coma and astigmatism follow the field azimuth, in ANSI order."""
         h = 0.6
         z_x = model_waves.to_zernikes(h, 0.0)
         z_y = model_waves.to_zernikes(0.0, h)
+        z_45 = model_waves.to_zernikes(h / np.sqrt(2), h / np.sqrt(2))
 
-        # Coma: Z7(x-field) should match Z8(y-field), Z8(x-field) ≈ 0
-        assert qty_isclose(z_x[7], z_y[8], rtol=1e-12)
-        assert qty_isclose(z_x[8], 0 * u.nm, atol=1e-12 * u.nm)
-        assert qty_isclose(z_y[7], 0 * u.nm, atol=1e-12 * u.nm)
+        coma = model_waves.w131_edge * h / (6 * np.sqrt(2))
+        astig = model_waves.w222_edge * h**2 / (2 * np.sqrt(6))
+
+        # coma: (3, 1) along x, (3, -1) along y
+        assert qty_isclose(z_x[8], coma, rtol=1e-12)
+        assert qty_isclose(z_x[7], 0 * u.nm, atol=1e-12 * u.nm)
+        assert qty_isclose(z_y[7], coma, rtol=1e-12)
+        assert qty_isclose(z_y[8], 0 * u.nm, atol=1e-12 * u.nm)
+
+        # astigmatism: (2, 2) with cos 2φ, (2, -2) with sin 2φ
+        assert qty_isclose(z_x[5], astig, rtol=1e-12)
+        assert qty_isclose(z_y[5], -astig, rtol=1e-12)
+        assert qty_isclose(z_45[3], astig, rtol=1e-12)
+        assert qty_isclose(z_45[5], 0 * u.nm, atol=1e-12 * u.nm)
+
+    @pytest.mark.parametrize("h_x, h_y", [(0.0, 0.0), (1.0, 0.0), (0.3, -0.7)])
+    def test_zernikes_rms_is_w_rms(self, model_waves, h_x, h_y):
+        """The coefficients are RMS values, so the vector's RMS is w_rms."""
+        z = model_waves.to_zernikes(h_x, h_y)
+        rms = np.sqrt(np.sum(z**2))
+
+        assert qty_isclose(rms, model_waves.w_rms(np.hypot(h_x, h_y)), rtol=1e-12)
+
+    @pytest.mark.parametrize("h_x, h_y", [(1.0, 0.0), (0.0, 1.0), (-0.5, 0.6)])
+    def test_zernikes_rebuild_seidel_wavefront(self, model_waves, h_x, h_y):
+        """from_zernike rebuilds the balanced Seidel wavefront point by point."""
+        diameter = 100 * u.mm
+        grid = Aperture.circle_aperture(diameter, 64).grid
+
+        z = model_waves.to_zernikes(h_x, h_y)
+        opd = Quantity(OptPathDiff.from_zernike(z, diameter, grid).data, u.nm).value
+
+        # the Seidel wavefront, balanced as in w_rms, with piston and tilt removed
+        r, t = grid.polar()
+        rho = Quantity(r / (diameter / 2), u.dimensionless_unscaled).value
+        theta = Quantity(t, u.rad).value
+        h, phi = np.hypot(h_x, h_y), np.arctan2(h_y, h_x)
+        w040, w131, w222, w220 = (
+            w.to_value(u.nm)
+            for w in (
+                model_waves.w040,
+                model_waves.w131_edge,
+                model_waves.w222_edge,
+                model_waves.w220_edge,
+            )
+        )
+        seidel = (
+            w040 * (rho**4 - rho**2 + 1 / 6)
+            + w131 * h * (rho**3 - 2 * rho / 3) * np.cos(theta - phi)
+            + w222 * h**2 * rho**2 / 2 * np.cos(2 * (theta - phi))
+            + w220 * h**2 * (rho**2 - 1 / 2)
+        )
+
+        inside = rho <= 1
+        np.testing.assert_allclose(opd[inside], seidel[inside], atol=1e-9)
+
+    @pytest.mark.parametrize(
+        ("name", "balanced"),
+        [
+            ("_RMS_COEFF_SPHERICAL", lambda rho, th: rho**4 - rho**2),
+            ("_RMS_COEFF_COMA", lambda rho, th: (rho**3 - 2 * rho / 3) * np.cos(th)),
+            ("_RMS_COEFF_ASTIGMATISM", lambda rho, th: rho**2 * np.cos(2 * th) / 2),
+            ("_RMS_COEFF_FIELD_CURVATURE", lambda rho, th: rho**2),
+        ],
+    )
+    def test_rms_coefficients_by_integration(self, name, balanced):
+        """Each RMS coefficient is its balanced form's RMS over the unit disk."""
+        from opticks.contrast_model import optics_mtf
+
+        def disk_mean(f):
+            # mean over the unit disk, area π
+            value = dblquad(
+                lambda th, rho: f(rho, th) * rho, 0, 1, 0, 2 * np.pi, epsabs=1e-13
+            )[0]
+            return value / np.pi
+
+        mean = disk_mean(balanced)
+        rms = np.sqrt(disk_mean(lambda rho, th: balanced(rho, th) ** 2) - mean**2)
+
+        assert rms == pytest.approx(getattr(optics_mtf, name), rel=1e-9)
 
     def test_zernikes_length(self, model_waves):
         """Returned vector has the requested number of terms."""
         z = model_waves.to_zernikes(0.5, 0.3, n_terms=20)
         assert len(z) == 20
+
+    def test_zernikes_too_few_terms(self, model_waves):
+        """Fewer than 13 terms cannot hold spherical aberration at ANSI j = 12."""
+        with pytest.raises(ValueError, match="at least 13"):
+            model_waves.to_zernikes(0.5, 0.3, n_terms=12)
 
     # ---- Integration: Optics.field_mtf_model_1d ----
 

@@ -199,7 +199,7 @@ The PSF and MTF computed above apply to a single point on the image plane. Off-a
 
 **Tier A — Measurements / ray-trace data.** Ingest per-field MTF curves via {py:meth}`.MTF_Model_1D.external_data`, or per-field Zernike coefficients via {py:meth}`.OptPathDiff.from_zernike` and {py:meth}`.Optics.add_mono_pupil_function`. The user registers one pupil function per field point using a naming convention like `f"field_{hx:.2f}_{hy:.2f}"` — `Optics.pupil_functs` already supports multiple named entries.
 
-**Tier B — Analytical Seidel + prysm PSF.** Use {py:meth}`.FieldAberrationModel.to_zernikes` to get the Zernike vector at any field point, then follow the standard `OptPathDiff.from_zernike` → `add_mono_pupil_function` → `compute_psf` pipeline.
+**Tier B — Analytical Seidel + prysm PSF.** Use {py:meth}`.FieldAberrationModel.to_zernikes` to get the Zernike vector at any field point (ANSI order, the default of `OptPathDiff.from_zernike`), then follow the standard `OptPathDiff.from_zernike` → `add_mono_pupil_function` → `compute_psf` pipeline.
 
 **Tier C — Analytical Seidel + empirical ATF (fastest).** Use {py:meth}`.Optics.field_mtf_model_1d` for a one-call path that computes $W_{\mathrm{rms}}(H)$ from the Seidel model and feeds it into the ATF:
 
