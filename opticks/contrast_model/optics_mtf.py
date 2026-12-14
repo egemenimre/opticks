@@ -11,21 +11,29 @@ Mirrors the pattern of ``detector_mtf.py`` — houses the backend
 functions that ``MTF_Model_1D`` classmethods in ``mtf.py`` delegate to.
 """
 
+import warnings
+from typing import cast
+
 import numpy as np
 from astropy.units import Quantity
 from numpy.typing import NDArray
 from prysm._richdata import RichData
 from prysm.otf import mtf_from_psf
 
-from opticks import u
+from opticks import u, u_cy_count
+from opticks.contrast_model.mtf_utils import strip_freq_unit
 from opticks.utils.prysm_utils import richdata_with_units
+
+# Shannon's reference W_rms (waves) in the aberration transfer factor; above it, the
+# factor goes negative around half the cutoff frequency
+_ATF_W_RMS_LIMIT = 0.18
 
 # ---------------------------------------------------------------------------
 # Backend helpers (moved from mtf.py)
 # ---------------------------------------------------------------------------
 
 
-def _ideal_optical_mtf(
+def ideal_optical_mtf(
     input_line_freq: Quantity, spatial_cutoff_freq: Quantity
 ) -> float | NDArray[np.float64]:
     """
@@ -33,7 +41,9 @@ def _ideal_optical_mtf(
 
     Assumes uniformly illuminated circular aperture, no significant aberrations.
 
-    Returns the MTF value between 0 and 1.
+    Returns the MTF value between 0 and 1: 0 at and above the cutoff, where the
+    aperture passes nothing. The MTF is even in frequency, so a negative frequency
+    gives the same value as its magnitude.
 
     Parameters
     ----------
@@ -48,20 +58,24 @@ def _ideal_optical_mtf(
         MTF value between 0 and 1
     """
 
-    # normalised optical frequency
-    nu = input_line_freq / spatial_cutoff_freq
+    # normalised optical frequency; strip_freq_unit refuses astropy's u.cy (2π rad)
+    nu = strip_freq_unit(input_line_freq, u.mm) / strip_freq_unit(
+        spatial_cutoff_freq, u.mm
+    )
+    # |ν| for an even MTF, capped at the cutoff, where the formula gives 0 and past
+    # which arccos and the square root would give NaN
+    nu = np.minimum(np.abs(nu), 1.0)
     # This is the alternative formulation
     # psi = np.arccos(f_ov_fc)
     # mtf_ideal_optical = 2/np.pi * (psi-np.cos(psi)*np.sin(psi))
 
-    with u.set_enabled_equivalencies(u.dimensionless_angles()):
-        mtf_value = 2 / np.pi * (np.arccos(nu) - nu * np.sqrt(1 - nu**2))
+    mtf_value = 2 / np.pi * (np.arccos(nu) - nu * np.sqrt(1 - nu**2))
 
     # force return float
     return _force_return_float(mtf_value)
 
 
-def _aberrated_optical_mtf(
+def aberrated_optical_mtf(
     input_line_freq: Quantity,
     spatial_cutoff_freq: Quantity,
     w_rms: float | NDArray[np.float64],
@@ -72,7 +86,9 @@ def _aberrated_optical_mtf(
     Assumes an empirical aberration model for the overall
     RMS Wavefront Error.
 
-    Returns the MTF value (usually between 0 and 1, though can be negative).
+    Returns the MTF value, between 0 and 1 for `w_rms` up to 0.18 waves. Above that,
+    the aberration transfer factor goes negative around half the cutoff frequency,
+    and a `UserWarning` is raised; the values are returned as computed.
 
     Parameters
     ----------
@@ -86,11 +102,11 @@ def _aberrated_optical_mtf(
     Returns
     -------
     float | NDArray[np.float64]
-        MTF value (usually between 0 and 1, though can be negative).
+        MTF value, between 0 and 1 for `w_rms` up to 0.18 waves
     """
 
     # ideal mtf
-    mtf_ideal = _ideal_optical_mtf(input_line_freq, spatial_cutoff_freq)
+    mtf_ideal = ideal_optical_mtf(input_line_freq, spatial_cutoff_freq)
 
     # aberration transfer factor
     atf = _aberration_transfer_factor(input_line_freq, spatial_cutoff_freq, w_rms)
@@ -117,7 +133,13 @@ def _aberration_transfer_factor(
     or how much the actual wavefront deviates from the ideal wavefront.
     The unit of this deviation is the multiple wavelengths (such as 0.15 x lambda).
 
-    Returns the ATF value (usually between 0 and 1, though can be negative).
+    The model is empirical and meant for small errors: Shannon (1997, Sect. 4.4.2,
+    p. 324) notes that the RMS wavefront error alone sets the MTF up to about 0.1 or
+    0.2 waves. The factor is his Eq. 4.47 (p. 325). Above 0.18 waves it goes negative
+    around half the cutoff frequency; Shannon ignores the negative MTF values. Here
+    they are returned as computed, with a `UserWarning`.
+
+    Returns the ATF value, between 0 and 1 for `w_rms` up to 0.18 waves.
 
     Parameters
     ----------
@@ -131,14 +153,29 @@ def _aberration_transfer_factor(
     Returns
     -------
     float | NDArray[np.float64]
-        ATF value (<1)
+        ATF value (<= 1), negative around half the cutoff above 0.18 waves
     """
 
-    # normalised optical frequency
-    nu = input_line_freq / spatial_cutoff_freq
+    # normalised optical frequency; strip_freq_unit refuses astropy's u.cy (2π rad)
+    # |ν|, so the factor is even in frequency, like the ideal MTF it multiplies
+    nu = np.abs(
+        strip_freq_unit(input_line_freq, u.mm)
+        / strip_freq_unit(spatial_cutoff_freq, u.mm)
+    )
+
+    # past Shannon's 0.18 waves the factor goes negative around ν = 0.5
+    w_rms_max = np.max(w_rms)
+    if w_rms_max > _ATF_W_RMS_LIMIT:
+        warnings.warn(
+            f"W_rms of {w_rms_max:.3g} waves is above 0.18 waves, past the range of "
+            "Shannon's empirical aberration transfer factor: it goes negative around "
+            "half the cutoff frequency, so the aberrated MTF there is not meaningful.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     # compute ATF
-    mtf_value = 1 - ((w_rms / 0.18) ** 2 * (1 - 4 * (nu - 0.5) ** 2))
+    mtf_value = 1 - ((w_rms / _ATF_W_RMS_LIMIT) ** 2 * (1 - 4 * (nu - 0.5) ** 2))
 
     # force return float
     return _force_return_float(mtf_value)
@@ -163,30 +200,31 @@ def _psf_to_mtf(psf: RichData, with_units=False) -> RichData:
     Returns
     -------
     RichData
-        Modulation Transfer Function (MTF) with spacing in cy/mm
+        Modulation Transfer Function (MTF) with spacing in cycles/mm
     """
 
     if isinstance(psf.dx, Quantity):
         # psf has units, create one without for safety
         psf_copy = RichData(psf.data, psf.dx.to_value(u.um), None)
 
-        mtf = mtf_from_psf(psf_copy)
+        # mtf_from_psf returns a tuple only with return_more=True
+        mtf = cast(RichData, mtf_from_psf(psf_copy))
 
         if psf.wavelength is not None:
             mtf.wavelength = psf.wavelength.to_value(u.um)
     else:
         # psf does not have units, create mtf directly
-        mtf = mtf_from_psf(psf)
+        mtf = cast(RichData, mtf_from_psf(psf))
 
         if psf.wavelength is not None:
             mtf.wavelength = psf.wavelength
 
     # the resulting mtf is guaranteed to be without units
-    # output dx in cy/mm
+    # output dx in cycles/mm
 
     if with_units:
         # add units to MTF
-        return richdata_with_units(mtf, dx_units=u.cy / u.mm)
+        return richdata_with_units(mtf, dx_units=u_cy_count / u.mm)
     else:
         # mtf returned without units
         return mtf
@@ -205,11 +243,21 @@ def _force_return_float(mtf_value):
 
 # Mahajan RMS-per-term variance coefficients (Table 7.3, Aberration Theory
 # Made Simple, 2nd Ed., SPIE Press, 2011).  Each maps a peak Seidel
-# coefficient to its RMS contribution via  sigma_i = c_i * |W_ijk|.
+# coefficient to its RMS contribution via  sigma_i = c_i * |W_ijk|, over the unit
+# disk: spherical aberration and astigmatism balanced with defocus, coma balanced
+# with tilt, field curvature as defocus with piston removed.
 _RMS_COEFF_SPHERICAL = 1.0 / (6.0 * np.sqrt(5.0))  # W_040
-_RMS_COEFF_COMA = 1.0 / (2.0 * np.sqrt(2.0) * np.sqrt(2.0))  # W_131
+_RMS_COEFF_COMA = 1.0 / (6.0 * np.sqrt(2.0))  # W_131
 _RMS_COEFF_ASTIGMATISM = 1.0 / (2.0 * np.sqrt(6.0))  # W_222
 _RMS_COEFF_FIELD_CURVATURE = 1.0 / (2.0 * np.sqrt(3.0))  # W_220
+
+# ANSI/OSA (0-based) indices of the Zernike terms the Seidel model fills
+_ANSI_ASTIG_SIN = 3  # (n, m) = (2, -2)
+_ANSI_DEFOCUS = 4  # (2, 0)
+_ANSI_ASTIG_COS = 5  # (2, 2)
+_ANSI_COMA_SIN = 7  # (3, -1)
+_ANSI_COMA_COS = 8  # (3, 1)
+_ANSI_SPHERICAL = 12  # (4, 0)
 
 
 class FieldAberrationModel:
@@ -337,7 +385,7 @@ class FieldAberrationModel:
 
         Returns
         -------
-        Quantity["length"]
+        Quantity
             RMS WFE (in nm)
         """
         # Per-term variance (Mahajan balanced):
@@ -378,66 +426,69 @@ class FieldAberrationModel:
         return (self.w_rms(h) / wvl).decompose().value
 
     def to_zernikes(self, h_x: float, h_y: float, n_terms: int = 15) -> Quantity:
-        """ANSI-ordered Zernike coefficient vector at field point (h_x, h_y).
+        """Zernike coefficients at field point (h_x, h_y), in ANSI order.
 
-        The mapping follows Mahajan (Ch. 7) and Wyant & Creath.  Tilt
-        balance for coma is omitted (tilt only shifts the PSF centroid
-        and does not affect MTF).
+        The coefficients are for `prysm`'s Zernike polynomials, normalised to unit RMS
+        over the pupil, in ANSI/OSA order (0-based), the default of
+        `OptPathDiff.from_zernike`. Each coefficient is the RMS of its term, so the
+        vector's RMS is `w_rms` at the field point.
+
+        The convention is that of `w_rms`: spherical aberration and astigmatism are
+        balanced with defocus, coma is balanced with tilt (tilt only shifts the PSF
+        and does not affect the MTF), and field curvature is defocus. Piston and tilt
+        are 0. With h the field radius and φ its azimuth:
+
+        - j = 4, defocus (2, 0): W_220 h² / (2√3)
+        - j = 3 and 5, astigmatism (2, -2) and (2, 2): W_222 h² sin 2φ and
+          W_222 h² cos 2φ, over 2√6
+        - j = 7 and 8, coma (3, -1) and (3, 1): W_131 h sin φ and W_131 h cos φ,
+          over 6√2
+        - j = 12, spherical aberration (4, 0): W_040 / (6√5)
 
         Parameters
         ----------
         h_x, h_y : float
             Normalised field coordinates, each in [-1, 1]
         n_terms : int, optional
-            Length of the returned vector (default 15, up to ANSI j = 14)
+            Length of the returned vector, at least 13 to hold spherical aberration
+            (default 15, up to ANSI j = 14)
 
         Returns
         -------
         Quantity
             Zernike coefficient array (in nm), ANSI-ordered
+
+        Raises
+        ------
+        ValueError
+            if `n_terms` is below 13
         """
+        if n_terms <= _ANSI_SPHERICAL:
+            raise ValueError(
+                f"n_terms is {n_terms}; it must be at least {_ANSI_SPHERICAL + 1} to "
+                f"hold spherical aberration at ANSI j = {_ANSI_SPHERICAL}."
+            )
+
         h = np.hypot(h_x, h_y)
         phi_h = np.arctan2(h_y, h_x)  # field azimuth
 
         z = np.zeros(n_terms) * u.nm
 
-        # --- Spherical: W_040 → Z11 (ANSI j=11, n=4,m=0) with Z4 balance ---
-        # Peak-to-RMS balanced spherical: Z11 coeff = W_040 / (6*sqrt(5))
-        # but we store the *peak* coefficient and the Zernike expansion
-        # uses peak coefficients directly in the Noll/ANSI expansion.
-        # Standard mapping (Mahajan Table 7.2):
-        #   Z11 = W_040                (primary spherical)
-        #   Z4  += -W_040              (defocus balance for spherical)
-        if n_terms > 11:
-            z[11] = self.w040  # type: ignore[index]
-        if n_terms > 4:
-            z[4] = z[4] - self.w040  # type: ignore[index]  # defocus balance
+        # spherical aberration, balanced with defocus
+        z[_ANSI_SPHERICAL] = _RMS_COEFF_SPHERICAL * self.w040  # type: ignore[index]
 
-        # --- Coma: W_131 → Z7/Z8 (ANSI j=7,8; n=3,m=±1) ---
-        # At field (h_x, h_y), peak coma = W_131 * h, rotated by phi_h.
-        #   Z7 = W_131 * h * cos(phi_h)    (coma-x)
-        #   Z8 = W_131 * h * sin(phi_h)    (coma-y)
-        # Tilt balance (Z1/Z2) omitted — no MTF effect.
-        w131_at_h = self.w131_edge * h
-        if n_terms > 8:
-            z[7] = w131_at_h * np.cos(phi_h)  # type: ignore[index]
-            z[8] = w131_at_h * np.sin(phi_h)  # type: ignore[index]
+        # coma, balanced with tilt: W_131 h ρ³ cos(θ - φ)
+        coma = _RMS_COEFF_COMA * self.w131_edge * h
+        z[_ANSI_COMA_COS] = coma * np.cos(phi_h)  # type: ignore[index]
+        z[_ANSI_COMA_SIN] = coma * np.sin(phi_h)  # type: ignore[index]
 
-        # --- Astigmatism: W_222 → Z5/Z6 (ANSI j=5,6; n=2,m=±2) ---
-        # At field (h_x, h_y), peak astigmatism = W_222 * h^2, at azimuth 2*phi_h.
-        #   Z5 = W_222 * h^2 * cos(2*phi_h)
-        #   Z6 = W_222 * h^2 * sin(2*phi_h)
-        #   Z4 += -W_222 * h^2 / 2         (defocus balance for astigmatism)
-        w222_at_h = self.w222_edge * h**2
-        if n_terms > 6:
-            z[5] = w222_at_h * np.cos(2 * phi_h)  # type: ignore[index]
-            z[6] = w222_at_h * np.sin(2 * phi_h)  # type: ignore[index]
-        if n_terms > 4:
-            z[4] = z[4] - w222_at_h / 2  # type: ignore[index]  # defocus balance
+        # astigmatism, balanced with defocus: W_222 h² ρ² cos²(θ - φ)
+        astig = _RMS_COEFF_ASTIGMATISM * self.w222_edge * h**2
+        z[_ANSI_ASTIG_COS] = astig * np.cos(2 * phi_h)  # type: ignore[index]
+        z[_ANSI_ASTIG_SIN] = astig * np.sin(2 * phi_h)  # type: ignore[index]
 
-        # --- Field curvature: W_220 → Z4 (ANSI j=4, n=2,m=0) ---
-        w220_at_h = self.w220_edge * h**2
-        if n_terms > 4:
-            z[4] = z[4] + w220_at_h  # type: ignore[index]
+        # field curvature: W_220 h² ρ², piston removed
+        defocus = _RMS_COEFF_FIELD_CURVATURE * self.w220_edge * h**2
+        z[_ANSI_DEFOCUS] = defocus  # type: ignore[index]
 
         return z

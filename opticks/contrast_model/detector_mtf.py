@@ -22,7 +22,7 @@ import numpy as np
 from astropy.units import Quantity
 from numpy.typing import NDArray
 
-from opticks import u
+from opticks import u, u_cy_count
 from opticks.contrast_model.mtf_utils import (
     check_mtf_below_unity,
     check_mtf_nonneg,
@@ -172,7 +172,12 @@ def _bsi_1_eta(
     L_a: float,
     L_b: float,
 ) -> NDArray[np.float64]:
-    """BSI collection efficiency: dead back surface (S→∞), no reflection."""
+    """BSI collection efficiency: dead back surface (S→∞), no reflection.
+
+    ``L_b`` is Crowell and Labuda's depth of the depletion layer's far edge, measured
+    from the illuminated surface: ``L_a + W``, where ``W`` is the depletion depth. It
+    is not ``W`` itself.
+    """
     k = 2 * np.pi * f
     L = L_o / np.sqrt(1 + k**2 * L_o**2)
     xi = L_a / L
@@ -190,7 +195,12 @@ def _bsi_2_eta(
     L_a: float,
     L_b: float,
 ) -> NDArray[np.float64]:
-    """BSI collection efficiency: passivated back surface (S=0), no reflection."""
+    """BSI collection efficiency: passivated back surface (S=0), no reflection.
+
+    ``L_b`` is Crowell and Labuda's depth of the depletion layer's far edge, measured
+    from the illuminated surface: ``L_a + W``, where ``W`` is the depletion depth. It
+    is not ``W`` itself.
+    """
     k = 2 * np.pi * f
     L = L_o / np.sqrt(1 + k**2 * L_o**2)
     xi = L_a / L
@@ -279,18 +289,22 @@ def detector_diffusion_mtf(
 ) -> float | NDArray[np.float64]:
     """Dispatcher for the detector diffusion MTF.
 
-    All length parameters are in µm, frequency in cy/mm (converted internally).
+    All length parameters are in µm, frequency in cycles/mm (converted internally).
     Returns normalised MTF = η(f) / η(f≈0).
+
+    ``depth`` is the depletion layer's thickness: ``W`` for BSI-1 and BSI-2, ``L_D``
+    for FSI-1 and FSI-2. For BSI-1 and BSI-2, Crowell and Labuda's ``L_b`` is the
+    depth of the depletion layer's far edge, so the dispatcher passes ``L_a + W``.
     """
     f = np.atleast_1d(np.asarray(input_line_freq_cy_mm, dtype=float)) / 1000  # cy/um
     f0 = np.array([1e-13])  # cy/um, approximation for f→0
 
-    if model == DetectorDiffusionModel.BSI_1:
-        eta = _bsi_1_eta(f, alpha, L_o, cast(float, L_a), cast(float, depth))
-        eta0 = _bsi_1_eta(f0, alpha, L_o, cast(float, L_a), cast(float, depth))[0]
-    elif model == DetectorDiffusionModel.BSI_2:
-        eta = _bsi_2_eta(f, alpha, L_o, cast(float, L_a), cast(float, depth))
-        eta0 = _bsi_2_eta(f0, alpha, L_o, cast(float, L_a), cast(float, depth))[0]
+    if model in (DetectorDiffusionModel.BSI_1, DetectorDiffusionModel.BSI_2):
+        # C&L's L_b: from the illuminated surface to the depletion layer's far edge
+        L_b = cast(float, L_a) + cast(float, depth)
+        eta_func = _bsi_1_eta if model == DetectorDiffusionModel.BSI_1 else _bsi_2_eta
+        eta = eta_func(f, alpha, L_o, cast(float, L_a), L_b)
+        eta0 = eta_func(f0, alpha, L_o, cast(float, L_a), L_b)[0]
     elif model == DetectorDiffusionModel.BSI_3:
         eta = _bsi_3_eta(f, alpha, L_o, cast(float, L_a), cast(float, s_over_d))
         eta0 = _bsi_3_eta(f0, alpha, L_o, cast(float, L_a), cast(float, s_over_d))[0]
@@ -355,7 +369,7 @@ def detector_crosstalk_mtf(
     Parameters
     ----------
     fx, fy : Quantity
-        Spatial frequencies (e.g. in cy/mm).
+        Spatial frequencies (e.g. in cycles/mm).
     xs : float
         Side-neighbour crosstalk coefficient (dimensionless fraction).
     xd : float
@@ -368,9 +382,9 @@ def detector_crosstalk_mtf(
     float | NDArray[np.float64]
         Crosstalk MTF value(s).
     """
-    f_nyq = u.cy / (2 * pixel_pitch)
-    cos_x = np.cos(np.pi * (fx / f_nyq).decompose().value * u.rad)
-    cos_y = np.cos(np.pi * (fy / f_nyq).decompose().value * u.rad)
+    f_nyq = u_cy_count / (2 * pixel_pitch)
+    cos_x = np.cos(np.pi * (fx / f_nyq).decompose() * u.rad)
+    cos_y = np.cos(np.pi * (fy / f_nyq).decompose() * u.rad)
     mtf = (1 - 4 * xs - 4 * xd) + 2 * xs * (cos_x + cos_y) + 4 * xd * cos_x * cos_y
 
     label = f"crosstalk (xs={xs}, xd={xd})"
@@ -393,7 +407,9 @@ def detector_crosstalk_mtf_1d(
     When ``xd = 0`` this reduces to the classical nearest-neighbour formula
     ``1 - 2Xs(1 - cos(2π f P))``.
     """
-    return detector_crosstalk_mtf(input_line_freq, 0 * u.cy / u.mm, xs, xd, pixel_pitch)
+    return detector_crosstalk_mtf(
+        input_line_freq, 0 * u_cy_count / u.mm, xs, xd, pixel_pitch
+    )
 
 
 # ---------- CTE MTF (Charge Transfer Efficiency) ----------
@@ -425,7 +441,7 @@ def validate_cte_params(
         raise ValueError(f"cte must be in [0, 1], got {cte}.")
 
 
-def detector_cte_mtf_1d(
+def detector_cte_mtf(
     input_line_freq: Quantity,
     num_pixels: int,
     num_phases: int,
@@ -447,7 +463,7 @@ def detector_cte_mtf_1d(
     Parameters
     ----------
     input_line_freq : Quantity
-        Spatial frequency (e.g. in cy/mm).
+        Spatial frequency (e.g. in cycles/mm).
     num_pixels : int
         Number of pixels between the target pixel and the readout register.
     num_phases : int
@@ -466,7 +482,7 @@ def detector_cte_mtf_1d(
         CTE MTF value(s).
     """
     num_transfers = (num_pixels + tdi_stages) * num_phases
-    f_nyq = u.cy / (2 * pixel_pitch)
+    f_nyq = u_cy_count / (2 * pixel_pitch)
     cos_term = np.cos(np.pi * (input_line_freq / f_nyq).decompose() * u.rad)
     arg = num_transfers * (1.0 - cte) * (1.0 - cos_term)
     mtf = np.exp(-arg)

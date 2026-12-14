@@ -12,7 +12,7 @@ dependencies = [
     "astropy",
     "pydantic>=2.0",
     "pyyaml",
-    "prysm",
+    "prysm @ git+https://github.com/brandondube/prysm.git",
     "matplotlib",
 ]
 

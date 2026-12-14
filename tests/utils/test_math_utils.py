@@ -154,3 +154,44 @@ class TestInterpolatorWithUnits:
         # comparison
         np.testing.assert_allclose(result_1, tgt1, atol=1e-5 * u.um)
         np.testing.assert_allclose(result_2, tgt2, atol=1e-5 * u.um)
+
+
+class TestAkimaVariants:
+    """AKIMA and MAKIMA are distinct members and give scipy's two Akima methods.
+
+    With the scipy class as the only value, MAKIMA was an alias of AKIMA, so it gave
+    the plain Akima interpolator."""
+
+    # flat runs either side of a step, where the two methods differ
+    x: Quantity = np.arange(10.0) * u.s
+    y: Quantity = np.array([0, 0, 0, 0, 1, 1, 1, 1, 0, 0.0]) * u.m
+    x_tgt: Quantity = np.linspace(0, 9, 200) * u.s
+
+    def test_distinct_members(self):
+        assert InterpolatorWithUnitTypes.MAKIMA is not InterpolatorWithUnitTypes.AKIMA
+        assert InterpolatorWithUnitTypes["MAKIMA"].name == "MAKIMA"
+        assert len(InterpolatorWithUnitTypes) == 5
+
+    @pytest.mark.parametrize("name, method", [("AKIMA", "akima"), ("MAKIMA", "makima")])
+    def test_matches_scipy(self, name, method):
+        ipol = InterpolatorWithUnits.from_ipol_method(
+            InterpolatorWithUnitTypes[name], self.x, self.y
+        )
+        scipy_ipol = Akima1DInterpolator(self.x.value, self.y.value, method=method)
+        vals = ipol(self.x_tgt)
+        assert vals.unit == u.m
+        np.testing.assert_allclose(
+            vals.value, scipy_ipol(self.x_tgt.value), rtol=0, atol=1e-15
+        )
+
+    def test_methods_differ(self):
+        akima, makima = (
+            InterpolatorWithUnits.from_ipol_method(ipol_type, self.x, self.y)(
+                self.x_tgt
+            )
+            for ipol_type in (
+                InterpolatorWithUnitTypes.AKIMA,
+                InterpolatorWithUnitTypes.MAKIMA,
+            )
+        )
+        assert np.max(np.abs(makima - akima)) > 0.01 * u.m

@@ -7,7 +7,7 @@
 from collections.abc import Iterable
 from enum import StrEnum
 from pathlib import Path
-from typing import Self
+from typing import Self, TypeVar
 
 import numpy as np
 from astropy.units import Quantity, Unit
@@ -20,7 +20,7 @@ from pydantic import (
     model_validator,
 )
 
-from opticks import u
+from opticks import u, u_cy_count
 from opticks.contrast_model.detector_mtf import (
     DetectorDiffusionModel,
     DetectorDiffusionPreset,
@@ -119,7 +119,7 @@ class Channel(BaseModel):
             Nyquist limit in cycles/mm
         """
 
-        return 1 * u.cy / (2 * self.pixel_pitch(with_binning).to(u.mm))
+        return 1 * u_cy_count / (2 * self.pixel_pitch(with_binning).to(u.mm))
 
     def pixel_count_frame(self, with_binning: bool = True) -> Quantity:
         """
@@ -411,6 +411,29 @@ def _parse_header_units(header_line: str, sep: str | None) -> tuple[Unit, Unit]:
     return _extract_unit(columns[0]), _extract_unit(columns[1])
 
 
+_DiffusionEnum = TypeVar(
+    "_DiffusionEnum", DetectorDiffusionModel, DetectorDiffusionPreset
+)
+
+
+def _diffusion_member(
+    enum_cls: type[_DiffusionEnum], label: str, field: str
+) -> _DiffusionEnum:
+    """Return the member of ``enum_cls`` with the given label.
+
+    Raises
+    ------
+    ValueError
+        if no member has that label; ``field`` names the sensor parameter
+    """
+    member = next((m for m in enum_cls if m.label == label), None)
+    if member is None:
+        raise ValueError(
+            f"Unknown {field} '{label}'. Valid values: {[m.label for m in enum_cls]}"
+        )
+    return member
+
+
 class Detector(ImagerComponent):
     """
     Class containing generic Detector parameters.
@@ -631,15 +654,9 @@ class Detector(ImagerComponent):
         alpha = sp.get_absorption_coeff(wavelength)
 
         if sp.diffusion_model is not None:
-            model = next(
-                (m for m in DetectorDiffusionModel if m.label == sp.diffusion_model),
-                None,
+            model = _diffusion_member(
+                DetectorDiffusionModel, sp.diffusion_model, "diffusion_model"
             )
-            if model is None:
-                raise ValueError(
-                    f"Unknown diffusion_model '{sp.diffusion_model}'. "
-                    f"Valid values: {[m.label for m in DetectorDiffusionModel]}"
-                )
             if sp.diffusion_length is None:
                 raise ValueError(
                     "diffusion_length is required when using diffusion_model."
@@ -653,16 +670,10 @@ class Detector(ImagerComponent):
                 surface_recomb_velocity=sp.surface_recomb_velocity,
                 diffusion_coeff=sp.diffusion_coeff,
             )
-        elif sp.diffusion_preset is not None:
-            preset = next(
-                (p for p in DetectorDiffusionPreset if p.label == sp.diffusion_preset),
-                None,
+        if sp.diffusion_preset is not None:
+            preset = _diffusion_member(
+                DetectorDiffusionPreset, sp.diffusion_preset, "diffusion_preset"
             )
-            if preset is None:
-                raise ValueError(
-                    f"Unknown diffusion_preset '{sp.diffusion_preset}'. "
-                    f"Valid values: {[p.label for p in DetectorDiffusionPreset]}"
-                )
             return MTF_Model_1D.detector_diffusion_preset(
                 preset,
                 absorption_coeff=alpha,
@@ -672,10 +683,9 @@ class Detector(ImagerComponent):
                 surface_recomb_velocity=sp.surface_recomb_velocity,
                 diffusion_coeff=sp.diffusion_coeff,
             )
-        else:
-            raise ValueError(
-                "Neither diffusion_model nor diffusion_preset is set in sensor_params."
-            )
+        raise ValueError(
+            "Neither diffusion_model nor diffusion_preset is set in sensor_params."
+        )
 
     def get_det_sampling_mtf_1d(
         self, channel_id: str, with_binning: bool = True

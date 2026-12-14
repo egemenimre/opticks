@@ -21,10 +21,12 @@ project = "opticks"
 copyright = "2024-2026, Egemen Imre"
 author = "Egemen Imre"
 
-# Version Info - read dynamically from the package
-from importlib.metadata import version as _get_version
+# Version Info - read from pyproject.toml, as the docs document the source tree above
+# (the package need not be installed)
+import tomllib
 
-version = _get_version("opticks")
+with open(os.path.join("..", "pyproject.toml"), "rb") as _f:
+    version = tomllib.load(_f)["project"]["version"]
 release = version
 
 # -- General configuration ---------------------------------------------------
@@ -64,7 +66,8 @@ root_doc = "index"
 # List of patterns, relative to source directory, that match files and
 # directories to ignore when looking for source files.
 # This pattern also affects html_static_path and html_extra_path.
-exclude_patterns = ["_build", "Thumbs.db", ".DS_Store"]
+# The radiometry pages wait for the radiometric model.
+exclude_patterns = ["_build", "Thumbs.db", ".DS_Store", "models/radiometry"]
 
 # Add any paths that contain templates here, relative to this directory.
 templates_path = ["_templates"]
@@ -82,11 +85,6 @@ napoleon_preprocess_types = True
 # a list of builtin themes.
 
 html_theme = "sphinx_rtd_theme"
-
-# Add any paths that contain custom static files (such as style sheets) here,
-# relative to this directory. They are copied after the builtin static files,
-# so a file named "default.css" will overwrite the builtin "default.css".
-html_static_path = ["_static"]
 
 
 # -- Options for Intersphinx -------------------------------------------------
@@ -129,6 +127,11 @@ add_module_names = False  # Remove namespaces from class/method signatures
 
 # Sphinx-native method. Not as good as sphinx_autodoc_typehints
 autodoc_typehints = "description"
+
+# sphinx_autodoc_typehints cannot resolve the string annotations inside astropy's
+# Quantity and pydantic's Field, which every module imports; these warnings are about
+# those libraries, not opticks.
+suppress_warnings = ["sphinx_autodoc_typehints.forward_reference"]
 
 # -- Options for Myst -------------------------------------------
 

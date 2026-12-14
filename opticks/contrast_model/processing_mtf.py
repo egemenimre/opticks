@@ -23,7 +23,7 @@ from astropy.units import Quantity
 from numpy.typing import NDArray
 from scipy.integrate import simpson
 
-from opticks import u
+from opticks import u_cy_count
 from opticks.contrast_model.mtf_utils import check_mtf_nonneg, reject_unused_params
 
 
@@ -153,7 +153,7 @@ def _sinc_mtf(nu: NDArray[np.float64]) -> NDArray[np.float64]:
 # ---------- dispatcher ----------
 
 
-def resampling_mtf_1d(
+def resampling_mtf(
     input_line_freq: Quantity,
     kernel: ResamplingKernel,
     input_pitch: Quantity,
@@ -183,7 +183,7 @@ def resampling_mtf_1d(
     Parameters
     ----------
     input_line_freq : Quantity
-        Spatial frequency (e.g. in cy/m or cy/mm).
+        Spatial frequency (e.g. in cycles/m or cycles/mm).
     kernel : ResamplingKernel
         Selected resampling kernel.
     input_pitch : Quantity["length"]
@@ -205,7 +205,7 @@ def resampling_mtf_1d(
     p_eff = input_pitch if input_pitch >= output_pitch else output_pitch
 
     nu_qty = (input_line_freq * p_eff).decompose()  # type: ignore[union-attr]
-    nu = np.atleast_1d(nu_qty.to_value(u.cy)).astype(float)
+    nu = np.atleast_1d(nu_qty.to_value(u_cy_count)).astype(float)
 
     if kernel == ResamplingKernel.NEAREST_NEIGHBOR:
         mtf = _nearest_neighbor_mtf(nu)

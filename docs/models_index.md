@@ -37,6 +37,6 @@ models/sharpness/detector_diffusion_mtf.ipynb
 maxdepth: 1
 ---
 models/misc/interpol_units.ipynb
-models/misc/portion_pint.ipynb
+models/misc/portion_units.ipynb
 models/misc/interval_data.ipynb
 ```

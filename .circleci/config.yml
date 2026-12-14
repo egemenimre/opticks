@@ -2,7 +2,7 @@
 version: 2.1
 
 orbs:
-  codecov: codecov/codecov@5.4.3
+  codecov: codecov/codecov@6.1.0
 
 jobs:
 
@@ -14,7 +14,7 @@ jobs:
       - checkout
       - run:
           name: Install dependencies
-          command: pip install ".[test]" git+https://github.com/brandondube/prysm.git
+          command: pip install ".[test]"
       - run:
           name: Generate coverage data
           command: |
@@ -40,7 +40,7 @@ jobs:
       - checkout
       - run:
           name: Install dependencies
-          command: pip install ".[test]" git+https://github.com/brandondube/prysm.git
+          command: pip install ".[test]"
       - run:
           name: Run tests
           command: |

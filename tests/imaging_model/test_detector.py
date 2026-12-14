@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 from astropy.units import Unit, isclose
 
-from opticks import u
+from opticks import u, u_cy_count
 from opticks.imaging_model.detector import Detector, SensorParams
 from tests import process_paths
 
@@ -240,7 +240,7 @@ class TestSensorParams:
 
         mtf_model = detector.get_diffusion_mtf_1d(650 * u.nm)
         freq = np.linspace(0, detector.channels["pan"].nyquist_freq().value, 50)
-        freq_qty = freq * u.cy / u.mm
+        freq_qty = freq * u_cy_count / u.mm
         mtf_vals = mtf_model.mtf_value(freq_qty)
 
         assert np.all(mtf_vals >= 0)
@@ -338,11 +338,11 @@ class TestSensorParams:
         mtf_model = detector.get_cte_mtf_1d(num_pixels=4096, channel_id="pan")
 
         assert isinstance(mtf_model, MTF_Model_1D)
-        assert mtf_model.mtf_value(0 * u.cy / u.mm) == pytest.approx(1.0)
+        assert mtf_model.mtf_value(0 * u_cy_count / u.mm) == pytest.approx(1.0)
 
     def test_get_cte_mtf_1d_tdi_override(self, detector):
         """tdi_stages override inflates N and lowers MTF compared to no-override."""
-        freq = 20 * u.cy / u.mm
+        freq = 20 * u_cy_count / u.mm
 
         mtf_no_tdi = detector.get_cte_mtf_1d(
             num_pixels=4096, channel_id="pan", tdi_stages=0
@@ -392,7 +392,7 @@ class TestDetectorSamplingMTF:
         """Sampling MTF values are in [0, 1] up to Nyquist."""
         mtf_model = ms_detector.get_det_sampling_mtf_1d("b0_blue")
         nyquist = ms_detector.get_channel("b0_blue").nyquist_freq().value
-        freq = np.linspace(0, nyquist, 50) * u.cy / u.mm
+        freq = np.linspace(0, nyquist, 50) * u_cy_count / u.mm
         mtf_vals = mtf_model.mtf_value(freq)
 
         assert np.all(mtf_vals >= 0)
@@ -400,7 +400,7 @@ class TestDetectorSamplingMTF:
 
     def test_get_det_sampling_mtf_1d_binning_changes_pitch(self, binned_detector):
         """Binned channel uses effective pitch (native × binning), giving lower MTF at same freq."""
-        freq = 20 * u.cy / u.mm
+        freq = 20 * u_cy_count / u.mm
 
         mtf_native = binned_detector.get_det_sampling_mtf_1d("native").mtf_value(freq)
         mtf_binned = binned_detector.get_det_sampling_mtf_1d("binned_4x").mtf_value(

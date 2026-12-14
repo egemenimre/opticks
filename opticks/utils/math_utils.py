@@ -24,17 +24,22 @@ from opticks.utils.unit_utils import (
 
 
 class InterpolatorWithUnitTypes(Enum):
-    """Enumerator for the interpolator types available."""
+    """Enumerator for the interpolator types available.
 
-    AKIMA = Akima1DInterpolator
+    Each value is a label with the scipy class. The label keeps the members distinct:
+    with the class alone, `MAKIMA` was an alias of `AKIMA`, so it gave the plain
+    Akima interpolator.
+    """
+
+    AKIMA = ("akima", Akima1DInterpolator)
     """Akima1D Interpolator with default method (monotonic)."""
-    MAKIMA = Akima1DInterpolator
+    MAKIMA = ("makima", Akima1DInterpolator)
     """Akima1D Interpolator with Modified Akima method (monotonic)."""
-    PCHIP = PchipInterpolator
+    PCHIP = ("pchip", PchipInterpolator)
     """PCHIP Interpolator (monotonic)."""
-    CUBICSPL = CubicSpline
+    CUBICSPL = ("cubic_spline", CubicSpline)
     """Cubic Spline Interpolator."""
-    CUBICHERMITESPL = CubicHermiteSpline
+    CUBICHERMITESPL = ("cubic_hermite_spline", CubicHermiteSpline)
     """Cubic Hermite Spline Interpolator."""
 
 
@@ -256,7 +261,8 @@ class InterpolatorWithUnits(PPolyWithUnits):
             Interpolator with units
         """
 
-        klass = ipol_type.value
+        # the scipy class; the value's first item is the label
+        klass = ipol_type.value[1]
 
         # if Quantity input is used, it should be in the form
         # "[0.0 1.0] meter", not a list of individual Quantity objects.

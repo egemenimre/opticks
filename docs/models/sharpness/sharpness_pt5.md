@@ -109,8 +109,6 @@ The shared sanity helper for processing-stage MTFs (`_check_processing_mtf`) the
 
 The code-side walkthrough — `MTF_Model_1D.resampling`, the `Processing` component, and `ImagingChain` end-to-end — is in [`opticks` MTF](opticks_mtf.md#resampling-mtf).
 
----
-
 [^1]: Electro-Optical Imaging System Performance, 6th Ed.; G. C. Holst; SPIE Press, 2017 — Ch. 10 (Image Reconstruction).
 
 [^2]: Remote Sensing: Models and Methods for Image Processing, 3rd Ed.; R. A. Schowengerdt; Academic Press, 2007.

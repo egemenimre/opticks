@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from opticks import u
+from opticks import u, u_cy_count
 from opticks.imaging_model.processing import Processing, ProcessingParams
 from tests import process_paths
 
@@ -52,18 +52,18 @@ class TestProcessing:
             1.0
         )
 
-    # --- get_resampling_mtf_1d ---
+    # --- get_resampling_mtf ---
 
-    def test_get_resampling_mtf_1d_dc_equal_one(self, processing: Processing):
-        """MTF model returned by get_resampling_mtf_1d has MTF(0) = 1."""
-        model = processing.get_resampling_mtf_1d(input_pitch=1.0 * u.m)
-        assert model.mtf_value(0.0 * u.cy / u.m) == pytest.approx(1.0, abs=1e-9)
+    def test_get_resampling_mtf_dc_equal_one(self, processing: Processing):
+        """MTF model returned by get_resampling_mtf has MTF(0) = 1."""
+        model = processing.get_resampling_mtf(input_pitch=1.0 * u.m)
+        assert model.mtf_value(0.0 * u_cy_count / u.m) == pytest.approx(1.0, abs=1e-9)
 
-    def test_get_resampling_mtf_1d_output_pitch_override(self, processing: Processing):
+    def test_get_resampling_mtf_output_pitch_override(self, processing: Processing):
         """Runtime output_pitch override changes the MTF relative to the YAML default."""
-        freqs = np.array([0.1, 0.3]) * u.cy / u.m
-        model_default = processing.get_resampling_mtf_1d(input_pitch=0.5 * u.m)
-        model_override = processing.get_resampling_mtf_1d(
+        freqs = np.array([0.1, 0.3]) * u_cy_count / u.m
+        model_default = processing.get_resampling_mtf(input_pitch=0.5 * u.m)
+        model_override = processing.get_resampling_mtf(
             input_pitch=0.5 * u.m, output_pitch=2.0 * u.m
         )
         # p_eff: default uses output=1m (>input=0.5m), override uses output=2m
@@ -71,31 +71,31 @@ class TestProcessing:
             model_default.mtf_value(freqs), model_override.mtf_value(freqs)
         )
 
-    def test_get_resampling_mtf_1d_varying_input_pitch(self, processing: Processing):
+    def test_get_resampling_mtf_varying_input_pitch(self, processing: Processing):
         """Different input_pitch values produce different MTF curves (SSD variation)."""
-        freq = 0.3 * u.cy / u.m
-        mtf_upsample = processing.get_resampling_mtf_1d(
-            input_pitch=2.0 * u.m
-        ).mtf_value(freq)
-        mtf_downsample = processing.get_resampling_mtf_1d(
-            input_pitch=0.5 * u.m
-        ).mtf_value(freq)
+        freq = 0.3 * u_cy_count / u.m
+        mtf_upsample = processing.get_resampling_mtf(input_pitch=2.0 * u.m).mtf_value(
+            freq
+        )
+        mtf_downsample = processing.get_resampling_mtf(input_pitch=0.5 * u.m).mtf_value(
+            freq
+        )
         # upsample: p_eff=2m → nu=0.6; downsample: p_eff=1m → nu=0.3
         assert mtf_upsample != pytest.approx(mtf_downsample)
 
     # --- Error cases ---
 
     def test_missing_processing_params_raises(self):
-        """get_resampling_mtf_1d raises when processing_params is absent."""
+        """get_resampling_mtf raises when processing_params is absent."""
         proc = Processing(name="bare")
         with pytest.raises(ValueError, match="processing_params"):
-            proc.get_resampling_mtf_1d(1.0 * u.m)
+            proc.get_resampling_mtf(1.0 * u.m)
 
     def test_missing_resampling_kernel_raises(self):
-        """get_resampling_mtf_1d raises when resampling_kernel is not set."""
+        """get_resampling_mtf raises when resampling_kernel is not set."""
         proc = Processing(name="no_kernel", processing_params=ProcessingParams())
         with pytest.raises(ValueError, match="resampling_kernel"):
-            proc.get_resampling_mtf_1d(1.0 * u.m)
+            proc.get_resampling_mtf(1.0 * u.m)
 
     def test_missing_output_pitch_raises(self):
         """Raises when output_pitch is absent from both YAML and call arg."""
@@ -106,7 +106,7 @@ class TestProcessing:
         assert proc.processing_params is not None
         proc.processing_params.resampling_kernel = "bilinear"
         with pytest.raises(ValueError, match="output_pitch"):
-            proc.get_resampling_mtf_1d(1.0 * u.m)
+            proc.get_resampling_mtf(1.0 * u.m)
 
     # --- ProcessingParams validator ---
 

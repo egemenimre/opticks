@@ -4,6 +4,7 @@
 #
 # Licensed under GNU GPL v3.0. See LICENSE.md for more info.
 
+import warnings
 from enum import Enum
 
 import numpy as np
@@ -249,7 +250,24 @@ class PupilFunction:
         -------
         RichData
             PSF model
+
+        Warns
+        -----
+        UserWarning
+            if the PSF grid aliases at the shortest wavelength: a field of view
+            larger than the PSF plane's period, λf over the aperture sample distance
+            (N λF# for N aperture samples), or a sample distance coarser than λF#/2.
         """
+        # warn if the PSF grid aliases
+        _check_psf_sampling(
+            psf_dx,
+            psf_samples,
+            self._wavelengths,
+            self._aperture_dx,
+            max(self._aperture.data.shape),
+            self._focal_length,
+        )
+
         # resolve reference wavelength
         if wvl_ref is None:
             wvl_ref = WvlRef.FIRST if self.is_monochromatic else WvlRef.AVERAGE
@@ -346,6 +364,73 @@ class PupilFunction:
             )
             wavefronts.append(wf)
         return wavefronts
+
+
+def _check_psf_sampling(
+    psf_dx: Quantity,
+    psf_samples: int | tuple[int, int],
+    wavelengths: Quantity,
+    aperture_dx: Quantity,
+    aperture_samples: int,
+    focal_length: Quantity,
+) -> None:
+    """Warns if the PSF grid aliases, at the shortest wavelength.
+
+    The PSF is a discrete Fourier transform of the pupil sampled at `aperture_dx`, so
+    the PSF plane repeats every λf/dx: N λF# for an aperture grid of N samples across
+    the diameter, as `Optics.set_aperture_model` sets it. A larger field of view holds
+    overlapping copies of the PSF, and its MTF is wrong at low frequencies. A sample
+    distance coarser than λF#/2, the Nyquist spacing for the cutoff 1/(λF#), aliases
+    the MTF, which then ends below the cutoff. Both limits are tightest at the
+    shortest wavelength.
+
+    Parameters
+    ----------
+    psf_dx : Quantity
+        sample distance of the output PSF plane grid
+    psf_samples : int | tuple[int, int]
+        number of samples in the output plane, square or (x, y)
+    wavelengths : Quantity
+        wavelengths of the pupil function
+    aperture_dx : Quantity
+        aperture sample distance
+    aperture_samples : int
+        number of aperture samples across the diameter
+    focal_length : Quantity
+        focal length
+    """
+    wvl_min = np.min(wavelengths).to(u.um)
+
+    # period of the PSF plane and the field of view along the longer side
+    period = (wvl_min * focal_length / aperture_dx).to(u.um)
+    fov = (np.max(psf_samples) * psf_dx).to(u.um)
+
+    # Nyquist spacing for the cutoff; the aperture grid spans the diameter
+    f_number = (focal_length / (aperture_samples * aperture_dx)).decompose().value
+    nyquist_dx = (wvl_min * f_number / 2).to(u.um)
+
+    # a small tolerance, so a grid exactly at a limit, which is exact, stays silent
+    tol = 1 + 1e-9
+
+    if fov > period * tol:
+        warnings.warn(
+            f"The PSF field of view, {fov:.4g}, is larger than the period of the PSF "
+            f"plane, {period:.4g} (λf over the aperture sample distance) at "
+            f"{wvl_min:.4g}: the PSF overlaps its own copies, and its MTF is wrong at "
+            "low frequencies. Use fewer PSF samples, a smaller psf_dx or more "
+            "aperture samples.",
+            UserWarning,
+            stacklevel=3,
+        )
+
+    if psf_dx > nyquist_dx * tol:
+        warnings.warn(
+            f"The PSF sample distance, {psf_dx.to(u.um):.4g}, is coarser than λF#/2 = "
+            f"{nyquist_dx:.4g} at {wvl_min:.4g}: the MTF aliases and ends below the "
+            "cutoff frequency. Use a smaller psf_dx.",
+            UserWarning,
+            stacklevel=3,
+        )
 
 
 def _compute_psf(

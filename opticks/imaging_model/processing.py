@@ -67,7 +67,7 @@ class Processing(ImagerComponent):
 
     # ---------- begin modelling functions ----------
 
-    def get_resampling_mtf_1d(
+    def get_resampling_mtf(
         self,
         input_pitch: Quantity,
         output_pitch: Quantity | None = None,
@@ -118,7 +118,7 @@ class Processing(ImagerComponent):
         if resolved_output_pitch is None:
             raise ValueError(
                 "output_pitch must be supplied either in processing_params "
-                "or as an argument to get_resampling_mtf_1d()."
+                "or as an argument to get_resampling_mtf()."
             )
 
         return MTF_Model_1D.resampling(

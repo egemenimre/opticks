@@ -16,24 +16,32 @@ from matplotlib import pyplot as plt
 from numpy.typing import NDArray
 from prysm._richdata import RichData
 
-from opticks import u
+from opticks import u, u_cy_count
+from opticks.contrast_model.aerosol_mtf import (
+    aerosol_kopeika_mtf,
+    validate_aerosol_params,
+)
 from opticks.contrast_model.detector_mtf import (
     detector_crosstalk_mtf_1d,
-    detector_cte_mtf_1d,
+    detector_cte_mtf,
     detector_diffusion_mtf,
     validate_crosstalk_params,
     validate_cte_params,
     validate_diffusion_params,
 )
-from opticks.contrast_model.mtf_utils import reject_unused_params
+from opticks.contrast_model.mtf_utils import reject_unused_params, strip_freq_unit
 from opticks.contrast_model.optics_mtf import (
-    _aberrated_optical_mtf,
-    _ideal_optical_mtf,
+    aberrated_optical_mtf,
+    ideal_optical_mtf,
 )
 from opticks.contrast_model.processing_mtf import (
     ResamplingKernel,
-    resampling_mtf_1d,
+    resampling_mtf,
     validate_resampling_params,
+)
+from opticks.contrast_model.turbulence_mtf import (
+    long_exposure_turbulence_mtf,
+    short_exposure_turbulence_mtf,
 )
 from opticks.utils.math_utils import InterpolatorWithUnits, InterpolatorWithUnitTypes
 
@@ -95,7 +103,7 @@ class MTF_Model_1D:
         Parameters
         ----------
         freq_data : ArrayLike[Quantity]
-            List of spatial frequencies (in cy/mm or lp/mm)
+            List of spatial frequencies (in cycles/mm or lp/mm)
         spatial_freqs : ArrayLike[np.float64]
             List of corresponding MTF values (should be less than or equal to 1)
         id : str
@@ -157,7 +165,7 @@ class MTF_Model_1D:
 
         # set the value function (with the fixed spatial cutoff frequency)
         def value_func(input_line_freq):
-            return _ideal_optical_mtf(input_line_freq, spatial_cutoff_freq)
+            return ideal_optical_mtf(input_line_freq, spatial_cutoff_freq)
 
         return MTF_Model_1D(id, value_func)
 
@@ -178,6 +186,10 @@ class MTF_Model_1D:
         or how much the actual wavefront deviates from the ideal wavefront.
         The unit of this deviation is the multiple wavelengths
         (such as 0.15 x lambda).
+
+        The model is meant for small errors. Above 0.18 waves the factor goes
+        negative around half the cutoff frequency, and evaluating the model raises a
+        `UserWarning`.
 
         Parameters
         ----------
@@ -204,7 +216,7 @@ class MTF_Model_1D:
 
         # set the value function (with the fixed spatial cutoff frequency and w_rms)
         def value_func(input_line_freq):
-            return _aberrated_optical_mtf(input_line_freq, spatial_cutoff_freq, w_rms)
+            return aberrated_optical_mtf(input_line_freq, spatial_cutoff_freq, w_rms)
 
         return MTF_Model_1D(id, value_func)
 
@@ -223,7 +235,7 @@ class MTF_Model_1D:
         Parameters
         ----------
         mtf_2d : RichData
-            2D MTF data (line freq should be in cy/mm)
+            2D MTF data (line freq should be in cycles/mm)
         slice : str
             slice type (e.g., "x" or "y" direction)
 
@@ -238,7 +250,7 @@ class MTF_Model_1D:
 
         if not isinstance(mtf_2d.dx, Quantity):
             # MTF 2D has no units, add units to fx
-            fx = fx * u.cy / u.mm
+            fx = fx * u_cy_count / u.mm
 
         # generate the model
         return MTF_Model_1D.external_data(fx, mtf_values, id=f"MTF in {slice}")
@@ -291,7 +303,7 @@ class MTF_Model_1D:
 
         # set the id
         id = (
-            f"Motion Blur MTF with pixel pitch {pixel_pitch}"
+            f"Motion Blur MTF with pixel pitch {pixel_pitch} "
             f"and blur extent {blur_extent:.6f}"
         )
 
@@ -365,7 +377,7 @@ class MTF_Model_1D:
 
         # set the id
         id = (
-            f"Jitter MTF with pixel pitch {pixel_pitch} and"
+            f"Jitter MTF with pixel pitch {pixel_pitch} and "
             f"jitter standard deviation {jitter_stdev:.6f}"
         )
 
@@ -473,8 +485,9 @@ class MTF_Model_1D:
         field_free_depth : Quantity["length"], optional
             Field-free (bulk) region depth L_a. Required for BSI-1/2/3, FSI-1.
         depletion_depth : Quantity["length"], optional
-            Depletion region depth L_b (BSI) or L_D (FSI). Required for
-            BSI-1, BSI-2, FSI-1, FSI-2.
+            Depletion layer thickness: W (BSI) or L_D (FSI). Required for BSI-1,
+            BSI-2, FSI-1, FSI-2. For BSI-1 and BSI-2, Crowell and Labuda's L_b, the
+            depth of the depletion layer's far edge, is L_a + W.
         surface_recomb_velocity : Quantity["speed"], optional
             Surface recombination velocity S. Required for BSI-3 only.
         diffusion_coeff : Quantity, optional
@@ -516,7 +529,7 @@ class MTF_Model_1D:
 
         def value_func(input_line_freq):
             return detector_diffusion_mtf(
-                input_line_freq.to(u.cy / u.mm).value,
+                input_line_freq.to(u_cy_count / u.mm).value,
                 model,
                 alpha,
                 L_o,
@@ -562,7 +575,7 @@ class MTF_Model_1D:
         field_free_depth : Quantity["length"], optional
             Override for the preset field-free depth L_a
         depletion_depth : Quantity["length"], optional
-            Override for the preset depletion/substrate depth
+            Override for the preset depletion layer thickness, W (BSI) or L_D (FSI)
         surface_recomb_velocity : Quantity["speed"], optional
             Override for the preset surface recombination velocity (BSI-3 only)
         diffusion_coeff : Quantity, optional
@@ -739,8 +752,162 @@ class MTF_Model_1D:
         )
 
         def value_func(input_line_freq):
-            return detector_cte_mtf_1d(
+            return detector_cte_mtf(
                 input_line_freq, num_pixels, num_phases, cte, pixel_pitch, tdi_stages
+            )
+
+        return MTF_Model_1D(id_str, value_func)
+
+    @staticmethod
+    def long_exposure_turbulence(
+        r0: Quantity,
+        wavelength: Quantity,
+        focal_length: Quantity,
+    ) -> "MTF_Model_1D":
+        """Long-exposure Kolmogorov turbulence MTF (Fried 1966).
+
+        ``MTF(f) = exp[-3.44 · (λ·f·F/r0)^(5/3)]``
+
+        Use when the integration time ``T ≫ τ₀`` (atmospheric coherence
+        time). τ₀ is wavelength-dependent (∝ λ^(6/5)) — see the
+        ``atmospheric_mtf`` module docstring for per-band guidance.
+
+        Parameters
+        ----------
+        r0 : Quantity["length"]
+            Fried's coherence length (e.g. from ``r0_from_seeing`` or
+            ``r0_from_hv_profile``).
+        wavelength : Quantity["length"]
+            Wavelength.
+        focal_length : Quantity["length"]
+            System focal length.
+
+        Returns
+        -------
+        MTF_Model_1D
+            Long-exposure turbulence MTF model.
+        """
+        id_str = (
+            f"Long-Exposure Turbulence MTF: r0={r0:.4g}, "
+            f"λ={wavelength:.4g}, F={focal_length:.4g}"
+        )
+
+        def value_func(input_line_freq):
+            return long_exposure_turbulence_mtf(
+                input_line_freq, r0, wavelength, focal_length
+            )
+
+        return MTF_Model_1D(id_str, value_func)
+
+    @staticmethod
+    def short_exposure_turbulence(
+        r0: Quantity,
+        wavelength: Quantity,
+        focal_length: Quantity,
+        aperture_diameter: Quantity,
+        tilt_correction: float = 1.0,
+    ) -> "MTF_Model_1D":
+        """Short-exposure (tilt-removed) Kolmogorov turbulence MTF.
+
+        ``MTF(f) = exp{-3.44 · x^(5/3) · [1 - α · (λ·f·F/D)^(1/3)]}``
+        with ``x = λ·f·F/r0``, below the optics cutoff ``λ·f·F/D = 1``, and 0 at
+        and above it (see ``short_exposure_turbulence_mtf``).
+
+        Use when ``T ≲ τ₀``. See the ``atmospheric_mtf`` module docstring
+        for wavelength-dependent τ₀ guidance.
+
+        Parameters
+        ----------
+        r0 : Quantity["length"]
+            Fried's coherence length.
+        wavelength : Quantity["length"]
+            Wavelength.
+        focal_length : Quantity["length"]
+            System focal length.
+        aperture_diameter : Quantity["length"]
+            Entrance pupil / aperture diameter.
+        tilt_correction : float, optional
+            Propagation-regime factor ``α``: 1.0 near-field (default),
+            0.5 far-field. See ``short_exposure_turbulence_mtf`` for
+            guidance on choosing between the two.
+
+        Returns
+        -------
+        MTF_Model_1D
+            Short-exposure turbulence MTF model.
+        """
+        id_str = (
+            f"Short-Exposure Turbulence MTF: r0={r0:.4g}, "
+            f"λ={wavelength:.4g}, F={focal_length:.4g}, D={aperture_diameter:.4g}, "
+            f"α={tilt_correction}"
+        )
+
+        def value_func(input_line_freq):
+            return short_exposure_turbulence_mtf(
+                input_line_freq,
+                r0,
+                wavelength,
+                focal_length,
+                aperture_diameter,
+                tilt_correction,
+            )
+
+        return MTF_Model_1D(id_str, value_func)
+
+    @staticmethod
+    def aerosol_kopeika(
+        scattering_optical_thickness: float,
+        cutoff_freq: Quantity,
+        focal_length: Quantity,
+    ) -> "MTF_Model_1D":
+        """Kopeika's practical, instrumentation-based aerosol MTF (piecewise form).
+
+        ``MTF(f) = exp[-τ_sc · (ν/ν_c)²]`` for ``ν ≤ ν_c``
+        ``MTF(f) = exp[-τ_sc]``             for ``ν > ν_c``
+
+        where ``ν = f · F`` is the angular frequency in cycles/rad (Kopeika, Eq.
+        17.2.1). ``ν_c`` is his practical cutoff ``f*``, set by the instrument's field
+        of view and dynamic range and measured at thousands to tens of thousands of
+        cycles/rad; it is not the classical ``a/λ``. The form is debated: for the
+        radiative-transfer view, a flat ``exp(-τ_sc)``, pass a low ``ν_c`` such as 100
+        cycles/rad. See ``aerosol_kopeika_mtf`` for the sources.
+
+        DC-normalised — pure path attenuation is not included.
+        Temporally static (aerosols change on minute scales, not ms).
+
+        Parameters
+        ----------
+        scattering_optical_thickness : float
+            ``τ_sc`` along the path (dimensionless), ``≥ 0``. Compute via
+            ``tau_from_visibility`` or ``AtmosphericModel.tau_sc``.
+        cutoff_freq : Quantity
+            Kopeika's practical aerosol cutoff ``f*`` (cycles/rad), ``> 0``.
+        focal_length : Quantity["length"]
+            System focal length.
+
+        Returns
+        -------
+        MTF_Model_1D
+            Aerosol MTF model.
+
+        Raises
+        ------
+        ValueError
+            If ``τ_sc`` is negative or not finite, or ``ν_c`` is not positive.
+        """
+        validate_aerosol_params(scattering_optical_thickness, cutoff_freq)
+
+        id_str = (
+            f"Aerosol Kopeika MTF: τ_sc={scattering_optical_thickness:.4g}, "
+            f"ν_c={cutoff_freq:.4g}, F={focal_length:.4g}"
+        )
+
+        def value_func(input_line_freq):
+            return aerosol_kopeika_mtf(
+                input_line_freq,
+                scattering_optical_thickness,
+                cutoff_freq,
+                focal_length,
             )
 
         return MTF_Model_1D(id_str, value_func)
@@ -759,7 +926,9 @@ class MTF_Model_1D:
         Models the MTF of the interpolation step that resamples from a grid
         of spacing ``input_pitch`` (= local SSD on the ground) onto a grid
         of spacing ``output_pitch`` (= ortho grid).  The same expression
-        covers both upsampling and downsampling via::
+        covers both upsampling and downsampling via:
+
+        .. code-block:: text
 
             p_eff = max(input_pitch, output_pitch)
             MTF(f) = |H_kernel(f · p_eff)|
@@ -807,7 +976,7 @@ class MTF_Model_1D:
         )
 
         def value_func(input_line_freq):
-            return resampling_mtf_1d(
+            return resampling_mtf(
                 input_line_freq,
                 kernel,
                 input_pitch,
@@ -907,8 +1076,8 @@ def _detector_sampling_mtf(
         MTF value (usually between 0 and 1, though can be negative)
     """
 
-    # pixel pitch (um) x input line freq (cycles/mm)
-    a_fx = (pixel_pitch * input_line_freq / u.cy).decompose()
+    # a_fx in cycles/pixel; strip_freq_unit refuses astropy's u.cy (2π rad)
+    a_fx = pixel_pitch.to(u.mm).value * strip_freq_unit(input_line_freq, u.mm)
 
     # This is the alternative formulation
     # a_fx = (input_line_freq / self.nyquist_freq).to_reduced_units()/2
@@ -916,8 +1085,7 @@ def _detector_sampling_mtf(
     # This is the alternative formulation (negative values possible)
     # return np.sin(np.pi * a_fx) / (np.pi * a_fx)
 
-    with u.set_enabled_equivalencies(u.dimensionless_angles()):
-        mtf_value = np.sinc(a_fx)
+    mtf_value = np.sinc(a_fx)
 
     # force return float
     return _force_return_float(mtf_value)
@@ -949,10 +1117,10 @@ def _smear_mtf(
     float | NDArray[np.float64]
         MTF value (usually between 0 and 1, though can be negative)
     """
-    # pixel pitch (um) x input line freq (cycles/mm)
-    a_fx = pixel_pitch * input_line_freq / u.cy
+    # a_fx in cycles/pixel; strip_freq_unit refuses astropy's u.cy (2π rad)
+    a_fx = pixel_pitch.to(u.mm).value * strip_freq_unit(input_line_freq, u.mm)
 
-    mtf_value = np.sinc((blur_extent * a_fx).decompose().value)  # type: ignore[union-attr]
+    mtf_value = np.sinc(Quantity(blur_extent * a_fx).to(u.one).value)
 
     # force return float
     return _force_return_float(mtf_value)
@@ -992,10 +1160,10 @@ def _jitter_mtf(
         MTF value between 0 and 1
     """
 
-    # pixel pitch (um) x input line freq (cycles/mm)
-    a_fx = pixel_pitch * input_line_freq / u.cy
+    # a_fx in cycles/pixel; strip_freq_unit refuses astropy's u.cy (2π rad)
+    a_fx = pixel_pitch.to(u.mm).value * strip_freq_unit(input_line_freq, u.mm)
 
-    mtf_value = np.exp(-2 * ((np.pi * jitter_stdev * a_fx).decompose() ** 2))  # type: ignore[union-attr]
+    mtf_value = np.exp(-2 * Quantity(np.pi * jitter_stdev * a_fx).to(u.one).value ** 2)
 
     # force return float
     return _force_return_float(mtf_value)
