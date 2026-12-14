@@ -6,6 +6,7 @@ Examples and How-To Guides demonstrate how `opticks` can be used to solve a fair
 - [Pléiades Satellite Imager Geometry Example](examples/sat_imager_params.ipynb): Basic optical parameters of Pléiades satellite, spatial sampling and data rates.
 - [Pléiades Satellite Imager MTF Example](examples/sat_mtf_budget.ipynb): Basic optical parameters of Pléiades satellite, spatial sampling and data rates.
 - [Defining a Wavefront and PSF](examples/optics_aperture_psf.ipynb): Initialising a complex aperture and Wavefront Error to compute the PSF and MTF.
+- [Atmospheric MTF Scenarios](examples/atmospheric_mtf_scenarios.ipynb): How to set up and interpret the atmospheric (turbulence + aerosol) MTF for satellite, drone, ground-telescope and maritime use cases.
 
 ```{toctree}
 ---
@@ -15,4 +16,5 @@ examples/drone_imager_params.ipynb
 examples/sat_imager_params.ipynb
 examples/sat_mtf_budget.ipynb
 examples/optics_aperture_psf.ipynb
+examples/atmospheric_mtf_scenarios.ipynb
 ```
